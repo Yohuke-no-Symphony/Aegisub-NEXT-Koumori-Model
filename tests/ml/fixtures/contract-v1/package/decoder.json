@@ -1,0 +1,49 @@
+{
+  "schemaVersion": 1,
+  "algorithm": "coverage-boundary-slots-v1",
+  "frameSeconds": 0.01,
+  "profiles": {
+    "default": {
+      "coverageThreshold": 0.5,
+      "startThreshold": 0.5,
+      "endThreshold": 0.5,
+      "snapStartThreshold": 0.5,
+      "snapEndThreshold": 0.5,
+      "snapRadiusFrames": 25,
+      "peakRadiusFrames": 3,
+      "edgeRefinementFrames": 20,
+      "minDurationFrames": 1,
+      "dedupToleranceFrames": 1,
+      "requirePairedInternalBoundary": false,
+      "maxCoverageGapFrames": 0
+    },
+    "speech": {
+      "coverageThreshold": 0.5,
+      "startThreshold": 0.5,
+      "endThreshold": 0.5,
+      "snapStartThreshold": 0.5,
+      "snapEndThreshold": 0.5,
+      "snapRadiusFrames": 25,
+      "peakRadiusFrames": 3,
+      "edgeRefinementFrames": 20,
+      "minDurationFrames": 1,
+      "dedupToleranceFrames": 1,
+      "requirePairedInternalBoundary": false,
+      "maxCoverageGapFrames": 0
+    },
+    "singing": {
+      "coverageThreshold": 0.5,
+      "startThreshold": 0.5,
+      "endThreshold": 0.5,
+      "snapStartThreshold": 0.5,
+      "snapEndThreshold": 0.5,
+      "snapRadiusFrames": 25,
+      "peakRadiusFrames": 3,
+      "edgeRefinementFrames": 20,
+      "minDurationFrames": 1,
+      "dedupToleranceFrames": 1,
+      "requirePairedInternalBoundary": false,
+      "maxCoverageGapFrames": 0
+    }
+  }
+}

@@ -1,0 +1,44 @@
+{
+  "schemaVersion": 1,
+  "modelId": "koumori-contract-fixture-v1",
+  "modelFile": "model.onnx",
+  "modelSha256": "6c9f6d3286b401d88de1d0253ef9e0c2a3e4a05a0cc961eada9a835cfb4cc631",
+  "frontendFile": "frontend.json",
+  "frontendSha256": "eb3d744c79701d432f5cbe718cad697189aec066e51eac3061a145f4f479cbd4",
+  "decoderFile": "decoder.json",
+  "decoderSha256": "052dd0026124c1988cdf2ce847720bd68f387ef68452724f381c428f58d0f242",
+  "inputName": "features",
+  "outputName": "probabilities",
+  "inputFrames": 2048,
+  "outputFrames": 1024,
+  "contextFrames": 512,
+  "featureCount": 82,
+  "sampleRate": 16000,
+  "slots": 3,
+  "channels": [
+    "coverage",
+    "start",
+    "end"
+  ],
+  "onnxRuntimeVersion": "1.31.0",
+  "onnxMaxAbsoluteError": 7.748603820800781e-07,
+  "training": {
+    "purpose": "fixture_only",
+    "trained": false,
+    "seed": 1729,
+    "qualityAcceptance": {
+      "status": "not_met",
+      "reason": "synthetic_contract_fixture"
+    }
+  },
+  "parameterCount": 203529,
+  "cpuBenchmark": {
+    "architecture": "arm64",
+    "intraOpThreads": 1,
+    "loadMilliseconds": 1.0712079820223153,
+    "warmRuns": 5,
+    "medianMillisecondsPer1024Frames": 7.4860420427285135,
+    "maximumMillisecondsPer1024Frames": 7.508500013500452,
+    "includesFrontend": false
+  }
+}

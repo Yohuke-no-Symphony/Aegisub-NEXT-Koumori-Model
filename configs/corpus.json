@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "source_root": "../data/source",
+  "source_manifest": "../data/source-manifest.json",
+  "source_provenance_root": "..",
+  "seed": 20261023,
+  "split_ratios": {"train": 0.8, "validation": 0.1, "test": 0.1},
+  "minimum_holdout_groups": 5,
+  "minimum_train_singing_fraction": 0.6,
+  "sample_rate": 16000,
+  "workers": 4,
+  "bilingual_tolerance_seconds": 0.1,
+  "terminal_media_overrun_tolerance_seconds": 3.0,
+  "fingerprint_minimum_match_seconds": 20.0,
+  "pairing_overrides": {},
+  "source_group_overrides": [],
+  "label_policy": "checked_ass_original_editorial_intervals",
+  "full_translated_without_checked_tag": "traceability_only",
+  "bilingual_primary": "first_authored_row_no_boundary_averaging"
+}

@@ -1,0 +1,6 @@
+interface:
+  display_name: "AegiNext Koumori 样本导入"
+  short_description: "将视频与人工校对 ASS 安全登记到 Koumori 样本库，保留校对覆盖与来源"
+  default_prompt: "使用 $aeginext-koumori-import 将我提供的视频和人工校对 ASS 导入当前 Koumori 项目。"
+policy:
+  allow_implicit_invocation: true

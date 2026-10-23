@@ -51,6 +51,7 @@ dist/
 
 # Virtual environments
 .venv
+.venv-data/
 env/
 venv/
 
@@ -70,3 +71,14 @@ htmlcov/
 
 # pyenv
 # .python-version
+
+# Local datasets, model outputs, runtimes, and caches
+/data/
+/artifacts/
+.cache/
+.tools/
+.ruff_cache/
+
+# Local .NET tools
+bin/
+obj/

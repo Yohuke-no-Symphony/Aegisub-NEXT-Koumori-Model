@@ -1,0 +1,37 @@
+[build-system]
+requires = ["hatchling>=1.27,<2"]
+build-backend = "hatchling.build"
+
+[project]
+name = "aeginext-koumori"
+version = "0.1.0"
+description = "Reproducible subtitle timing training from corrected ASS and audio"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "numpy>=2.2,<3",
+    "scipy>=1.15,<2",
+    "torch>=2.10,<3",
+    "onnx>=1.19,<2",
+    "onnxscript>=0.5,<1",
+    "onnxruntime==1.31.0",
+]
+
+[project.optional-dependencies]
+encoder = ["openai-whisper==20250625"]
+
+[dependency-groups]
+dev = ["pytest>=8,<10", "ruff>=0.14,<1"]
+
+[project.scripts]
+koumori = "koumori.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/koumori"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "--basetemp=.cache/pytest"
+
+[tool.ruff]
+target-version = "py312"
+line-length = 120
