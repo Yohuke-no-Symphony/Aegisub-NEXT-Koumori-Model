@@ -1,250 +1,266 @@
-# AegiNext Koumori
+<p align="center">
+  <img src="docs/assets/koumori-icon.png" width="112" alt="AegiNext Koumori icon" />
+</p>
 
-使用人工校对 ASS 和对应视频音轨，训练 AegiNext 的自动打轴与时间线吸附模型。模型学习样本原有的制作时间轴，保留断句、留白和重叠；输出时间区间，不识别字幕文字。
+<h1 align="center">AegiNext Koumori</h1>
 
-当前可用模型：**2026.10.25.14，已接受**。模型目录为 `artifacts/model/`，上一版本保存在 `artifacts/model.previous/`。支持 Windows x64 和 macOS Apple Silicon。
+<p align="center">Audio-based subtitle timing and smart snapping for AegiNext</p>
 
-## 1. 准备环境
+<p align="center">
+  <a href="README.md">English</a> · <a href="README.zh-CN.md">简体中文</a>
+</p>
 
-先安装 **PowerShell 7.2+、uv、FFmpeg**，确保 `pwsh`、`uv`、`ffmpeg`、`ffprobe` 可以在终端运行。以下命令在 Windows 和 macOS 使用相同写法。
+<p align="center">
+  <a href="#1-setup">Setup</a> ·
+  <a href="#3-analyze-and-train">Train a model</a> ·
+  <a href="#5-preview-accept-and-install-in-aeginext">Use in AegiNext</a>
+</p>
+
+Koumori trains AegiNext's automatic timing and smart snapping models on manually reviewed ASS subtitles and their matching video audio. It learns how the original subtitles were timed, including cue breaks, gaps, and overlaps. Its output consists of subtitle time intervals.
+
+The current accepted model is **2026.10.25.14**. It is installed in `artifacts/model/`, with the previous version in `artifacts/model.previous/`. The model supports Windows x64 and macOS on Apple Silicon.
+
+## 1. Setup
+
+Install **PowerShell 7.2+**, **uv**, and **FFmpeg**. Make sure `pwsh`, `uv`, `ffmpeg`, and `ffprobe` are available in your terminal. The commands are the same on Windows and macOS.
 
 ```powershell
-# 安装项目锁定的 Python 3.12、训练及 Whisper 编码器依赖。
+# Install the pinned Python 3.12, training dependencies, and Whisper encoder dependencies.
 pwsh ./scripts/koumori.ps1 Setup
 
-# 查看数据目录、已登记样本数量和当前模型。
+# Show the data directory, registered sample count, and installed model.
 pwsh ./scripts/koumori.ps1 Status
 ```
 
-Python 环境、下载、包缓存和临时文件分别放在项目的 `.venv/`、`.tools/`、`.cache/`；语料和训练产物保存在 `data/`、`artifacts/`。首次准备 Whisper 编码器需要下载预训练权重，之后复用本地副本。
+The project uses `.venv/`, `.tools/`, and `.cache/` for the Python environment, downloads, cached packages, and temporary files. The corpus and training output live in `data/` and `artifacts/`. The first Whisper encoder setup downloads pretrained weights. Later runs reuse the local copy.
 
-所有脚本参数中的相对路径都以**项目根目录**解析，不依赖启动脚本时的工作目录。`configs/corpus.json` 内的源路径继续相对配置文件目录解析。
+Script parameters resolve relative paths from the **repository root**, regardless of the directory from which you launch the script. Source paths in `configs/corpus.json` resolve from the directory containing that file.
 
-## 2. 添加已校样本
+## 2. Add reviewed samples
 
-准备一个视频和它对应的已校 ASS，可以先放进 `data/incoming/`。推荐通过登记命令导入，让工具完成复制、统一命名、哈希和清单更新。
+You can stage a video and its matching reviewed ASS file in `data/incoming/`. Register the pair so the import tool can copy the files, standardize their names, compute hashes, and update the manifest.
 
-### 通过导入 Skill 添加
+### Import with the Codex skill
 
-仓库在项目级目录 [`.agents/skills/aeginext-koumori-import/`](.agents/skills/aeginext-koumori-import/SKILL.md) 提供导入 Skill。Codex 在本项目中会自动发现，无需另行安装到用户目录，可以直接描述样本和已校范围：
+Codex discovers the repository's [sample import skill](.agents/skills/aeginext-koumori-import/SKILL.md) from `.agents/skills/aeginext-koumori-import/`. Describe the files and the ranges you reviewed.
 
 ```text
-$aeginext-koumori-import 导入 data/incoming/片段.mp4 和同名 ASS，
-标题是“片段标题”，类型为讲话，整段已人工校对。
+$aeginext-koumori-import Import data/incoming/sample.mp4 and its matching ASS.
+The title is “Sample”, the content is speech, and I reviewed the entire clip.
 ```
 
-Skill 调用同一个 `AddSample`，不会自动启动训练。只校对了部分内容时，提供区间或区间 JSON；修订已有 ASS 时明确说明替换旧稿。
+The skill runs `AddSample`. Start training separately. If you reviewed only part of the clip, provide the reviewed ranges or a JSON file. To revise a registered ASS file, explicitly request a replacement.
 
-成员获取包含 `.agents/skills/` 的完整项目后即可使用。Codex 会自动检测 Skill 变更；若列表没有刷新，重启 Codex。只有需要在多个项目中共用时，才另行安装到用户级的 `~/.agents/skills/`。
+Anyone with the full repository, including `.agents/skills/`, can use the skill. If the skill list has yet to refresh, restart Codex. Install it under `~/.agents/skills/` only if you need it across multiple projects.
 
-### 通过 Terminal.Gui 工具添加
+### Import with the Terminal.Gui tool
 
-需要额外安装 **.NET 10 SDK**。在交互式终端中运行：
+Install the **.NET 10 SDK**, then run the tool in an interactive terminal.
 
 ```powershell
 pwsh ./scripts/sample-import.ps1
 
-# 也可以先填入文件路径，再在表单中确认覆盖范围并执行导入。
+# Prefill both paths, then confirm review coverage and run the import in the form.
 pwsh ./scripts/sample-import.ps1 `
-  -Video 'data/incoming/片段.mp4' -Ass 'data/incoming/片段.ass'
+  -Video 'data/incoming/sample.mp4' -Ass 'data/incoming/sample.ass'
 ```
 
-终端界面提供文件选择、视频与 ASS 路径、标题、讲话/演唱类型、全片或部分已校声明、修订选项，以及实时日志与取消。选择单个文件时，会查找同目录唯一同名的配对文件。覆盖范围默认未声明，明确选择后才能导入。
+The form lets you select files, set the title and content type, declare full or partial review coverage, and choose whether to replace a registered ASS file. It also shows live logs and lets you cancel. When you select just one file, the tool looks for a unique match with the same basename in that directory. You must explicitly declare review coverage before importing.
 
-也可以粘贴路径；将文件拖入终端时，由终端把路径写入当前输入框。它是终端工具，需要在 Terminal、iTerm2 或 Windows Terminal 等终端内运行。
+Run the tool in an interactive terminal such as Terminal, iTerm2, or Windows Terminal. You can paste paths into the form. Dragging files into the terminal inserts their paths at the current input.
 
 ```powershell
-# 只构建。
+# Build only.
 pwsh ./scripts/sample-import.ps1 Build
 
-# 发布给已安装 .NET 10 Runtime 的成员，不附带整个运行时。
+# Publish framework-dependent builds for users with the .NET 10 Runtime installed.
 pwsh ./scripts/sample-import.ps1 Publish -RuntimeIdentifier win-x64
 pwsh ./scripts/sample-import.ps1 Publish -RuntimeIdentifier osx-arm64
 ```
 
-发布目录为 `artifacts/tools/sample-import/<平台>/build-<ID>/`。在终端启动其中的 `koumori-sample-import.exe`（Windows）或 `./koumori-sample-import`（macOS）；工具位于项目外时，加 `--project <项目根目录>`。成员仍需具有本项目和前面的 PowerShell、uv、FFmpeg 环境，日志写入项目内的 `artifacts/sample-import/logs/`。打包目标只提供 Windows x64 与 macOS Apple Silicon。
+Published builds go to `artifacts/tools/sample-import/<platform>/build-<ID>/`. Run `koumori-sample-import.exe` on Windows or `./koumori-sample-import` on macOS from a terminal. If the tool is outside the repository, pass `--project <repository-root>`. Users still need this repository and the PowerShell, uv, and FFmpeg environment described above. Logs are written to `artifacts/sample-import/logs/`. Publish targets are Windows x64 and macOS Apple Silicon.
 
-下面的命令行方式也可以直接使用。
+You can also register samples directly from the command line.
 
-### 整段已经校对
+### Register a fully reviewed clip
 
 ```powershell
 pwsh ./scripts/koumori.ps1 AddSample `
-  -Video 'data/incoming/片段.mp4' `
-  -Ass 'data/incoming/片段.ass' `
-  -Title '片段标题' `
+  -Video 'data/incoming/sample.mp4' `
+  -Ass 'data/incoming/sample.ass' `
+  -Title 'Sample' `
   -Domain speech `
   -FullyChecked
 ```
 
-`-Domain speech` 表示讲话，演唱使用 `singing`。两者混合可填 `mixed`，不确定可省略，工具保留逐句样式推断；明确指定 `speech` 或 `singing` 会用于该录音的训练标签。
+Use `-Domain speech` for spoken content, `singing` for vocals, or `mixed` for both. If unsure, omit `-Domain` to let the tool infer style. Explicit `speech` and `singing` values become training labels for the recording.
 
-工具会生成下面的一一对应结构，原输入文件保留：
+The tool preserves the inputs and creates a matched pair.
 
 ```text
-data/source/nano/片段标题/
-  nano_<视频SHA256前12位>.mp4
-  nano_<视频SHA256前12位>.ass
+data/source/nano/<clip-title>/
+  nano_<first-12-characters-of-video-SHA256>.mp4
+  nano_<first-12-characters-of-video-SHA256>.ass
 ```
 
-同时更新 `data/source-manifest.json`，保留源 ASS、文件身份与覆盖范围。ASS 中的媒体引用会更新为新文件名，字幕事件和时间轴保持原样。重复导入同一内容会复用，不会多收一份视频。
+The tool updates `data/source-manifest.json` with the source ASS, file identities, and review coverage. The registered ASS references the new media filename and preserves the subtitle events and timing. Reimporting identical content reuses the existing copy.
 
-### 只有部分区间已经校对
+### Register a partially reviewed clip
 
-把已校区间保存为 JSON，单位为秒。区间必须位于视频实际时长内：
+Save the reviewed ranges as JSON in seconds. Each range must fall within the actual video duration.
 
 ```json
 [
   {"start": 0.0, "end": 60.0},
-  {"start": 90.0, "end": 150.0}
+  {"start": 90.0, "end": 120.0}
 ]
 ```
 
-例如保存到 `data/incoming/checked-ranges.json`，导入时改用：
+Save the example as `data/incoming/checked-ranges.json` and pass it with `-CheckedRanges`.
 
 ```powershell
 pwsh ./scripts/koumori.ps1 AddSample `
-  -Video 'data/incoming/片段.mp4' `
-  -Ass 'data/incoming/片段.ass' `
-  -Title '片段标题' `
+  -Video 'data/incoming/sample.mp4' `
+  -Ass 'data/incoming/sample.ass' `
+  -Title 'Sample' `
   -Domain mixed `
   -CheckedRanges 'data/incoming/checked-ranges.json'
 ```
 
-未登记为已校的区间会保留为未知，不会作为“没有字幕”的负标签。
+The training pipeline treats regions outside the reviewed ranges as unknown and excludes them from negative labels.
 
-### 修订已有 ASS
+### Replace a registered ASS
 
-对同一个视频提供新版 ASS，并加 `-ReplaceAss`；仍需明确已校覆盖。旧稿、旧覆盖和来源记录会归档。
+Provide the revised ASS for the same video, pass `-ReplaceAss`, and declare the reviewed ranges again. The tool archives the original ASS, its review coverage, and its provenance.
 
 ```powershell
 pwsh ./scripts/koumori.ps1 AddSample `
-  -Video 'data/incoming/片段.mp4' `
-  -Ass 'data/incoming/片段-新版.ass' `
-  -Title '片段标题' `
+  -Video 'data/incoming/sample.mp4' `
+  -Ass 'data/incoming/sample-revised.ass' `
+  -Title 'Sample' `
   -Domain speech `
   -FullyChecked -ReplaceAss
 ```
 
-不要只把新文件塞进 `data/source/`。该目录中的每一对文件都必须已登记，孤立、重复、未登记或哈希不符的文件会使数据检查失败。
+Use the import workflow to add files to `data/source/`. The data checks require all video and ASS files in that directory to be registered in pairs, with matching hashes and no duplicates.
 
-## 3. 分析与一键训练
+## 3. Analyze and train
 
-每次增加样本、修改 ASS 或调整训练参数时，使用一个**新的版本名**：
+Use a **new version name** each time you add samples, revise an ASS file, or change training parameters.
 
 ```powershell
 $version = 'dataset-001'
 
-# 检查配对、媒体、ASS、已校覆盖，查看数据统计。
+# Check pairs, media, ASS files, and review coverage, then show data statistics.
 pwsh ./scripts/koumori.ps1 Analyze -Version $version
 
-# 先看将要执行的步骤，不创建目录，也不启动训练。
+# Preview the steps without creating directories or starting training.
 pwsh ./scripts/koumori.ps1 Build -Version $version -WhatIf
 
-# 一键执行数据准备、基础训练、上下文准备和上下文训练。
+# Run data preparation, base training, context preparation, and contextual training.
 pwsh ./scripts/koumori.ps1 Build -Version $version
 ```
 
-`Analyze` 可以检查少量样本，不会划分集合或提取音轨。`Build` 会依次完成：
+`Analyze` can inspect small sets of samples before splitting the data or extracting audio. `Build` runs the full workflow.
 
-1. 检查源文件和已校覆盖。
-2. 提取对齐视频零点的 16 kHz 单声道音轨，执行同源指纹审计，再划分训练、校验、测试集。
-3. 计算语谱能量、波形能量和谱变化特征；归一化统计仅来自训练集。
-4. 用真实训练窗口做 100 步容量检查，然后训练多个种子，按校验集选择基础模型并导出候选。
-5. 准备经过验证的 Whisper-small 编码器，为 train/validation 提取上下文。
-6. 使用同一批新数据的基础模型训练上下文分支，输出到 `artifacts/runs/<版本>-context/`。
+1. Check source files and review coverage.
+2. Extract 16 kHz mono audio aligned to the start of each video, audit audio fingerprints for shared sources, and split the corpus into training, validation, and test sets.
+3. Compute spectrogram energy, waveform energy, and spectral change features. Compute normalization statistics from the training set alone.
+4. Run a 100-step capacity check on actual training windows. Train with multiple seeds, select the base model using the validation set, and export a candidate.
+5. Prepare the verified Whisper-small encoder and extract context for the training and validation sets.
+6. Train the contextual branch from the base model trained on the same new data. Write the results to `artifacts/runs/<version>-context/`.
 
-默认训练三个种子，最多 80 轮，连续 10 轮未改进则早停。上下文训练默认最多 12 轮、patience 8。设备自动选择 CUDA、MPS 或 CPU；需要固定设备时使用 `-Device cpu`、`mps` 或 `cuda`。
+Base training uses three seeds by default, with up to 80 epochs and early stopping after 10 epochs without improvement. Contextual training defaults to 12 epochs with a patience of 8. The pipeline selects CUDA, MPS, or CPU automatically. Use `-Device cpu`, `mps`, or `cuda` to select a device explicitly.
 
 ```powershell
 pwsh ./scripts/koumori.ps1 Build -Version 'dataset-002' `
   -Device mps -Seeds '17,29,43' -Epochs 80 -Patience 10 -BatchSize 8
 ```
 
-默认配置需要至少 **11 个独立来源组**才能完成训练/校验/测试划分。已有语料可以直接追加样本；从空数据集开始时，可先用 `AddSample` 和 `Analyze` 积累并检查样本。同一录音的多个切片会在指纹审计后合并为同源组。
+The default split requires at least **11 independent source groups**. You can append samples to an existing corpus. For a new corpus, start with `AddSample` and `Analyze` to collect and check samples. The fingerprint audit groups excerpts from the same recording together.
 
-训练只使用 train/validation，测试集不参与选择。训练候选不会自动替换当前模型。上下文分支未选出更优结果时，`contextual-summary.json` 会记录 `parent_retained`，基础候选仍保留。
+Training and model selection use the training and validation sets, with the test set held out. Install a candidate separately after accepting it. If the contextual branch yields no improvement, `contextual-summary.json` records `parent_retained` and the base candidate remains available.
 
-## 4. 单独运行某一步
+## 4. Run a single stage
 
 ```powershell
 $version = 'dataset-001'
 
-# 完整的数据划分、音轨与 82 维特征准备。
+# Split the corpus and prepare audio and 82-dimensional features.
 pwsh ./scripts/koumori.ps1 Prepare -Version $version
 
-# 基础模型：容量检查 → 多种子训练 → ONNX 候选。
+# Check capacity, train the base model with multiple seeds, and export an ONNX candidate.
 pwsh ./scripts/koumori.ps1 Train -Version $version
 
-# 准备同一版本的 Whisper 上下文。
+# Prepare Whisper context for the same version.
 pwsh ./scripts/koumori.ps1 Context -Version $version
 
-# 基础模型来自 BaseVersion；新上下文模型使用独立的 Version。
+# Use BaseVersion for the base model and a separate Version for the contextual model.
 pwsh ./scripts/koumori.ps1 TrainContext `
   -BaseVersion $version -Version "$version-context"
 ```
 
-新增数据后应从 `Prepare` 开始，重新计算声学特征和训练集归一化参数。旧模型包绑定旧语料，不能直接充当新数据的训练父包；`Build` 和上面的 `BaseVersion` 约定会使用同一批新数据训练出的基础模型。经过验证的固定 Whisper 编码器可以跨语料复用。
+After adding data, start with `Prepare` to recompute acoustic features and training-set normalization. Each model package is tied to the corpus it was trained on. Both `Build` and the `BaseVersion` workflow above use a base model trained on the same new data as the contextual model. You can reuse the verified, fixed Whisper encoder across corpora.
 
-中断后可用相同命令继续；版本内的输入、参数和训练源码必须保持一致。需要变更时使用新版本，保留旧检查点。
+To resume an interrupted run, repeat the same command with the same inputs, parameters, and training source code. Use a new version when any of those changes to preserve the previous checkpoints.
 
-## 5. 在 AegiNext 试用、接受与安装
+## 5. Preview, accept, and install in AegiNext
 
-训练完成后，先查看 `artifacts/runs/<版本>/validation.json` 或上下文版本的 `contextual-summary.json`。候选包目录为：
+After training, check `artifacts/runs/<version>/validation.json` or the contextual run's `contextual-summary.json`. The candidate packages are available at these paths.
 
-- 基础模型：`artifacts/runs/<版本>/package/`。
-- 上下文模型：`artifacts/runs/<版本>-context/package/`，仅在上下文训练选出候选时存在。
+- Base model: `artifacts/runs/<version>/package/`.
+- Contextual model: `artifacts/runs/<version>-context/package/` when contextual training selects a candidate.
 
-可以先在 AegiNext 的自动打轴设置中选择候选目录试听和复核。确认制作效果可用后，执行：
+Select the candidate directory in AegiNext's automatic timing settings and review the timing against the audio. Once you confirm it works for your subtitle production, accept it.
 
 ```powershell
 pwsh ./scripts/koumori.ps1 Accept `
   -Package 'artifacts/runs/dataset-001-context/package' `
   -Version 'dataset-001-approved' `
-  -Reason '已试听并复核讲话和演唱片段，满足当前制作需要'
+  -Reason 'Reviewed speech and singing clips. The timing meets current production needs.'
 ```
 
-`Accept` 会记录你的可用性确认，创建独立的已接受版本，校验并归档到 `artifacts/models/<接受版本>/`，再安装到 `artifacts/model/`。模型权重和解码参数保持原样，原训练与评估记录继续保留。上一个模型自动放进 `artifacts/model.previous/`，失败会回滚。
+`Accept` records your approval, creates a separate accepted version, validates and archives it in `artifacts/models/<accepted-version>/`, then installs it in `artifacts/model/`. Acceptance preserves the original model weights, decoder parameters, and training and evaluation records. It moves the previous model into `artifacts/model.previous/` and rolls back if installation fails.
 
-安装已有的已接受版本时使用：
+Use `Install` to switch to an existing accepted version.
 
 ```powershell
 pwsh ./scripts/koumori.ps1 Install -Package 'artifacts/models/dataset-001-approved'
 pwsh ./scripts/koumori.ps1 Status
 ```
 
-AegiNext 设置中的模型目录固定为本项目的 **`artifacts/model/`**，以后训练和换版无需修改设置路径：
+Set the model directory in AegiNext to this repository's **`artifacts/model/`** so the application uses that path across model updates.
 
-1. 在“自动打轴”设置页启用模型。
-2. 时间线工具栏打开“模型吸附”，拖动起止点使用候选边缘。
-3. 从“字幕 → 自动打轴…”打开窗口，分析当前媒体、复核候选，再添加字幕轴。
+1. Enable the local model in **Settings → Automatic timing**.
+2. Turn on **Smart snapping** in the timeline toolbar. Drag a subtitle start or end to snap it to the corresponding candidate boundary.
+3. Open **Subtitles → Automatic timing…**, analyze the current media, review the suggested intervals, and add the subtitle cues.
 
-启用后，打开含音轨的项目会在后台准备分析结果，任务中心可查看进度。当前 `2026.10.25.14` 为八文件 schema 3 包：`model.onnx` 负责生成，`snap-model.onnx` 负责吸附，共用 Whisper 编码器；需使用支持 schema 3 的 AegiNext 构建。
+With the model enabled, opening a project with audio starts analysis in the background. You can follow its progress in the task center. The current `2026.10.25.14` model is an eight-file schema 3 package. `model.onnx` generates timing intervals and `snap-model.onnx` provides snapping candidates. Both share a Whisper encoder. Use an AegiNext build that supports schema 3.
 
-## 目录速查
+## Directory reference
 
-| 路径 | 内容 |
+| Path | Contents |
 | --- | --- |
-| `configs/corpus.json` | 源路径、来源分组与划分参数 |
-| `data/source/nano/` | 已登记、同名配对的视频和 ASS |
-| `data/source-manifest.json` | 配对、哈希、来源与已校/未知范围 |
-| `data/source-provenance/` | 导入原稿和修订的可追溯副本 |
-| `.agents/skills/aeginext-koumori-import/` | 随项目自动发现的样本导入 Skill |
-| `tools/Koumori.SampleImport/` | Terminal.Gui 终端导入工具 |
-| `artifacts/sample-import/logs/` | 终端工具的导入日志 |
-| `artifacts/tools/sample-import/` | Windows x64 / macOS arm64 终端发布产物 |
-| `artifacts/analyses/<版本>/` | 快速数据分析报告 |
-| `artifacts/corpora/<版本>/` | 完整数据审计、划分清单和对齐 PCM |
-| `artifacts/prepared/<版本>/` | 声学特征和训练集归一化参数 |
-| `artifacts/context/<版本>/` | 固定编码器和 train/validation 上下文缓存 |
-| `artifacts/runs/<版本>/` | 配置、断点、校验报告和候选模型 |
-| `artifacts/model/` | 当前安装的模型 |
-| `artifacts/model.previous/` | 上一模型 |
-| `artifacts/models/<版本>/` | 已归档的不可变模型版本 |
+| `configs/corpus.json` | Source paths, source groups, and split parameters |
+| `data/source/nano/` | Registered video and ASS pairs with matching basenames |
+| `data/source-manifest.json` | Pairs, hashes, provenance, and reviewed or unknown ranges |
+| `data/source-provenance/` | Traceable copies of imported originals and revisions |
+| `.agents/skills/aeginext-koumori-import/` | Sample import skill discovered from the repository |
+| `tools/Koumori.SampleImport/` | Terminal.Gui import tool |
+| `artifacts/sample-import/logs/` | Terminal import logs |
+| `artifacts/tools/sample-import/` | Published Windows x64 and macOS arm64 terminal tools |
+| `artifacts/analyses/<version>/` | Quick data analysis reports |
+| `artifacts/corpora/<version>/` | Full data audit, split manifests, and aligned PCM audio |
+| `artifacts/prepared/<version>/` | Acoustic features and training-set normalization |
+| `artifacts/context/<version>/` | Fixed encoder and cached training and validation context |
+| `artifacts/runs/<version>/` | Configuration, checkpoints, validation reports, and model candidates |
+| `artifacts/model/` | Currently installed model |
+| `artifacts/model.previous/` | Previous model |
+| `artifacts/models/<version>/` | Archived, immutable model versions |
 
-## 进阶命令与说明
+## Advanced commands and notes
 
-所有任务支持 `-WhatIf` 预览。更多底层命令可以通过 PowerShell 本地环境入口运行：
+Use `-WhatIf` to preview tasks. Run lower-level commands through the local PowerShell environment wrapper.
 
 ```powershell
 pwsh ./scripts/run.ps1 koumori ml --help
@@ -252,6 +268,6 @@ pwsh ./scripts/run.ps1 python -m koumori.data.register --help
 pwsh ./scripts/run.ps1 pytest
 ```
 
-- [终点专用训练与双用途模型](docs/generation-snap-training.md)：固定生成图、终点训练及原生对照。
-- [上下文模型结构](docs/contextual-model-v2.md)：Whisper 编码器与声学分支的融合方式。
-- [训练优化记录](docs/training-optimization-20261025.md)、[历史模型与结果](docs/model-history.md)：以往实验、指标与验证记录。
+- Fixed generation graph, endpoint training, and native comparisons. [Endpoint training and the dual-purpose model (Chinese)](docs/generation-snap-training.md)
+- How the Whisper encoder and acoustic branch are combined. [Contextual model architecture (Chinese)](docs/contextual-model-v2.md)
+- Past experiments, metrics, and validation records. [Training optimization (Chinese)](docs/training-optimization-20261025.md), [Model history and results (Chinese)](docs/model-history.md)
