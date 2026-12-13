@@ -268,6 +268,7 @@ pwsh ./scripts/run.ps1 python -m koumori.data.register --help
 pwsh ./scripts/run.ps1 pytest
 ```
 
+- [自动打轴增量训练与工程回归](docs/generation-refinement.zh-CN.md)介绍如何隔离同源素材、冻结吸附模型、复现四组训练与导出校验。
 - [终点专用训练与双用途模型](docs/generation-snap-training.md)：固定生成图、终点训练及原生对照。
 - [上下文模型结构](docs/contextual-model-v2.md)：Whisper 编码器与声学分支的融合方式。
 - [训练优化记录](docs/training-optimization-20261025.md)、[历史模型与结果](docs/model-history.md)：以往实验、指标与验证记录。

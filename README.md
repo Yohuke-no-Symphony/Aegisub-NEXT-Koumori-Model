@@ -268,6 +268,7 @@ pwsh ./scripts/run.ps1 python -m koumori.data.register --help
 pwsh ./scripts/run.ps1 pytest
 ```
 
+- [Incremental timing refinement and project regression](docs/generation-refinement.md) covers source isolation, frozen snapping, matched experiments and export checks.
 - Fixed generation graph, endpoint training, and native comparisons. [Endpoint training and the dual-purpose model (Chinese)](docs/generation-snap-training.md)
 - How the Whisper encoder and acoustic branch are combined. [Contextual model architecture (Chinese)](docs/contextual-model-v2.md)
 - Past experiments, metrics, and validation records. [Training optimization (Chinese)](docs/training-optimization-20261025.md), [Model history and results (Chinese)](docs/model-history.md)

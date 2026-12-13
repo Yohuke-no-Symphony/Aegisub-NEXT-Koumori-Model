@@ -14,6 +14,7 @@ from .end_head_probe import probe_end_head
 from .end_head_training import train_end_head
 from .export import create_fixture
 from .frontend import make_frontend, save_json
+from .generation_cli import register_generation_commands
 from .generation_snap_build import build_generation_snap
 from .generation_snap_parity import create_generation_snap_parity
 from .model import (
@@ -31,6 +32,7 @@ from .train import export_validation_candidate, finalize, real_overfit, train
 def main() -> None:
     parser = argparse.ArgumentParser(prog="python -m koumori.ml")
     commands = parser.add_subparsers(dest="command", required=True)
+    register_generation_commands(commands)
     fixture = commands.add_parser("fixture")
     fixture.add_argument("--output", type=Path, required=True)
     prepare = commands.add_parser("prepare")
@@ -180,7 +182,9 @@ def main() -> None:
     pipeline.add_argument("--loss-objective", choices=LOSS_OBJECTIVES, default=LOSS_OBJECTIVE)
     args = parser.parse_args()
     torch.set_num_threads(4)
-    if args.command == "fixture":
+    if hasattr(args, "execute_generation"):
+        result = args.execute_generation(args)
+    elif args.command == "fixture":
         result = create_fixture(args.output)
     elif args.command == "prepare":
         recordings = load_corpus(args.root, args.recordings, args.segments)
