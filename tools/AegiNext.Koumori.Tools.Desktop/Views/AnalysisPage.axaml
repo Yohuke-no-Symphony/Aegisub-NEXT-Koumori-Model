@@ -1,0 +1,92 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:views="using:AegiNext.Koumori.Tools.Desktop.Views"
+             xmlns:vm="using:AegiNext.Koumori.Tools.Desktop.ViewModels"
+             x:Class="AegiNext.Koumori.Tools.Desktop.Views.AnalysisPage" x:DataType="vm:ShellViewModel">
+  <Grid RowDefinitions="Auto,Auto,Auto,*,Auto" RowSpacing="14">
+    <Border Classes="card" Padding="18">
+      <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="10">
+        <TextBlock Classes="cell" Text="新分析版本" />
+        <TextBox Grid.Column="1" Text="{Binding Version}" PlaceholderText="版本号" />
+        <Button Grid.Column="2" Command="{Binding NewVersionCommand}" Content="生成版本号" />
+        <Button Grid.Column="3" Classes="primary" Command="{Binding AnalyzeCommand}" Content="开始分析" IsEnabled="{Binding CanStart}" />
+      </Grid>
+    </Border>
+    <Border Grid.Row="1" Classes="card" Padding="18">
+      <StackPanel Spacing="16">
+        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="16">
+          <ComboBox Width="225" ItemsSource="{Binding Snapshot.Analyses}" SelectedItem="{Binding AnalysisVersion}" PlaceholderText="选取分析报告" />
+          <TextBlock Grid.Column="1" Classes="subtle cell" Text="{Binding ReportStatus}" Classes.warning="{Binding !CanPrepare}" />
+          <Panel Grid.Column="2" IsEnabled="{Binding CanStart}">
+            <Button Classes="primary" Command="{Binding PrepareCommand}" Content="为此版本准备特征" IsEnabled="{Binding CanPrepare}" />
+          </Panel>
+        </Grid>
+        <Grid ColumnDefinitions="*,*,*,*,*" IsVisible="{Binding HasReport}">
+          <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10">
+            <TextBlock Classes="subtle" Text="素材" />
+            <TextBlock Classes="heading" Text="{Binding Report.PairCount}" />
+          </StackPanel>
+          <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10">
+            <TextBlock Classes="subtle" Text="已校小时" />
+            <TextBlock Classes="heading" Text="{Binding KnownHours}" />
+          </StackPanel>
+          <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="10">
+            <TextBlock Classes="subtle" Text="对白" />
+            <TextBlock Classes="heading" Text="{Binding Report.SpeechEvents}" />
+          </StackPanel>
+          <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="10">
+            <TextBlock Classes="subtle" Text="演唱" />
+            <TextBlock Classes="heading" Text="{Binding Report.SingingEvents}" />
+          </StackPanel>
+          <StackPanel Grid.Column="4" Orientation="Horizontal" Spacing="10">
+            <TextBlock Classes="subtle" Text="待复核" />
+            <TextBlock Classes="heading" Text="{Binding Report.PendingEvents}" />
+          </StackPanel>
+        </Grid>
+      </StackPanel>
+    </Border>
+    <views:FilterBar Grid.Row="2" />
+    <Border Grid.Row="3" Classes="card" Padding="13">
+      <Grid RowDefinitions="Auto,Auto,*" RowSpacing="8">
+        <Grid Margin="10,4" ColumnDefinitions="*,88,71,71,78,71,67">
+          <TextBlock Grid.Column="0" Classes="subtle" Text="素材名称" />
+          <TextBlock Grid.Column="1" Classes="subtle" Text="校对范围" />
+          <TextBlock Grid.Column="2" Classes="subtle" Text="已校" />
+          <TextBlock Grid.Column="3" Classes="subtle" Text="排除" />
+          <TextBlock Grid.Column="4" Classes="subtle" Text="范围外" />
+          <TextBlock Grid.Column="5" Classes="subtle" Text="重叠" />
+          <TextBlock Grid.Column="6" Classes="subtle" Text="待复核" />
+        </Grid>
+        <Border Grid.Row="1" Classes="line" />
+        <ListBox Grid.Row="2" ItemsSource="{Binding Rows}" SelectedItem="{Binding SelectedRow}">
+          <ListBox.ItemTemplate>
+            <DataTemplate x:DataType="vm:AnalysisItem">
+              <Grid ColumnDefinitions="*,88,71,71,78,71,67">
+                <TextBlock Grid.Column="0" Classes="cell" Text="{Binding Source.Title}" Margin="0,0,12,0" ToolTip.Tip="{Binding Source.AssPath}" />
+                <TextBlock Grid.Column="1" Classes="cell" Text="{Binding Coverage}" />
+                <TextBlock Grid.Column="2" Classes="cell" Text="{Binding Source.Events}" />
+                <TextBlock Grid.Column="3" Classes="cell" Text="{Binding Source.ExcludedEvents}" />
+                <TextBlock Grid.Column="4" Classes="cell" Text="{Binding Source.OutsideCoverage}" />
+                <TextBlock Grid.Column="5" Classes="cell" Text="{Binding Overlaps}" />
+                <TextBlock Grid.Column="6" Classes="cell" Text="{Binding Source.PendingEvents}" />
+              </Grid>
+            </DataTemplate>
+          </ListBox.ItemTemplate>
+        </ListBox>
+        <TextBlock Grid.Row="2" Classes="subtle" Text="暂无匹配的分析记录" HorizontalAlignment="Center" IsVisible="{Binding !Rows.Count}" />
+      </Grid>
+    </Border>
+    <Grid Grid.Row="4" ColumnDefinitions="*,Auto" ColumnSpacing="10" IsVisible="{Binding HasSelection}">
+      <TextBlock Classes="cell" Text="{Binding SelectedRow.Source.AssPath}" IsVisible="{Binding !HasIssues}" />
+      <ComboBox Grid.Column="0" ItemsSource="{Binding SelectedRow.Issues}" IsVisible="{Binding HasIssues}" SelectedIndex="0"
+                HorizontalContentAlignment="Stretch">
+        <ComboBox.ItemTemplate>
+          <DataTemplate x:DataType="x:String">
+            <TextBlock Text="{Binding}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding}" />
+          </DataTemplate>
+        </ComboBox.ItemTemplate>
+      </ComboBox>
+      <Button Grid.Column="1" Content="载入所选素材复核" Command="{Binding ReviewRowCommand}" IsEnabled="{Binding CanPrepare}" />
+    </Grid>
+  </Grid>
+</UserControl>

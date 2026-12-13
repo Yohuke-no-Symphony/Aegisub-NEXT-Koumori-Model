@@ -1,0 +1,46 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:AegiNext.Koumori.Tools.Desktop.ViewModels"
+             x:Class="AegiNext.Koumori.Tools.Desktop.Views.JobsPage" x:DataType="vm:ShellViewModel">
+  <Grid ColumnDefinitions="270,*" ColumnSpacing="16">
+    <Border Classes="card" Padding="12">
+      <Grid RowDefinitions="Auto,*" RowSpacing="12">
+        <TextBlock Classes="heading" Text="任务记录" Margin="9,9,0,0" />
+        <ListBox Grid.Row="1" ItemsSource="{Binding Jobs}" SelectedItem="{Binding SelectedJob}">
+          <ListBox.ItemTemplate>
+            <DataTemplate x:DataType="vm:JobItem">
+              <StackPanel Spacing="7">
+                <Grid ColumnDefinitions="*,Auto">
+                  <TextBlock FontWeight="SemiBold" Text="{Binding Name}" />
+                  <TextBlock Grid.Column="1" Classes="subtle" Classes.accent="{Binding Running}" Text="{Binding Status}" />
+                </Grid>
+                <TextBlock Classes="cell" Text="{Binding Version}" />
+                <TextBlock Classes="subtle" Text="{Binding Time}" />
+              </StackPanel>
+            </DataTemplate>
+          </ListBox.ItemTemplate>
+        </ListBox>
+        <TextBlock Grid.Row="1" IsVisible="{Binding !HasJobs}" HorizontalAlignment="Center" Classes="subtle" Text="暂无任务" />
+      </Grid>
+    </Border>
+    <Border Grid.Column="1" Classes="card">
+      <Grid RowDefinitions="Auto,Auto,Auto,*,Auto" RowSpacing="12" IsVisible="{Binding HasJob}">
+        <Grid ColumnDefinitions="*,Auto">
+          <TextBlock Classes="heading" Text="{Binding SelectedJob.Name}" />
+          <Button Grid.Column="1" Classes="stop" Content="取消所选任务" IsVisible="{Binding CanCancel}" Command="{Binding CancelJobCommand}" />
+        </Grid>
+        <TextBlock Grid.Row="1" Classes="subtle" Text="{Binding SelectedJob.Source.Message}" TextWrapping="Wrap" MaxLines="4"
+                   TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding SelectedJob.Source.Message}" />
+        <ProgressBar Grid.Row="2" Height="6" Foreground="{StaticResource AccentBrush}" Value="{Binding JobProgress}" IsVisible="{Binding ShowProgress}" />
+        <TextBox Grid.Row="3" Text="{Binding LogText, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap" AcceptsReturn="True" FontSize="13"
+                 VerticalContentAlignment="Top" FontFamily="Menlo,Consolas,monospace" ScrollViewer.VerticalScrollBarVisibility="Auto" />
+        <SelectableTextBlock Grid.Row="4" Text="{Binding SelectedJob.Source.LogPath}" TextWrapping="Wrap" FontSize="12"
+                             Foreground="{StaticResource MuteBrush}" />
+      </Grid>
+    </Border>
+    <StackPanel Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="18" IsVisible="{Binding !HasJob}">
+      <TextBlock Text="选择任务可查看进度与最近 200 行日志" Classes="subtle" />
+      <Button HorizontalAlignment="Center" Content="检查运行环境" Command="{Binding CheckEnvironmentCommand}" IsEnabled="{Binding CanStart}" />
+    </StackPanel>
+  </Grid>
+</UserControl>

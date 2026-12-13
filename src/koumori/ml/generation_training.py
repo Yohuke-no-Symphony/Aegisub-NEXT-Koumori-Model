@@ -64,7 +64,7 @@ def _distribution(training, indices, scores):
 
 
 def paired_sampling(training, base_ids, scores, *, extended, seed, epochs, budget):
-    """Couple old and extended draws, replacing only the necessary speech positions."""
+    """Couple draws within each authored domain, preserving the historical schedule and budget."""
     base_ids = set(base_ids)
     domains = np.asarray(training.domains)
     base = np.asarray([training.recordings[i]["id"] in base_ids for i, _ in training.windows])
@@ -75,16 +75,22 @@ def paired_sampling(training, base_ids, scores, *, extended, seed, epochs, budge
     draws = rng.choice(len(base), size=(epochs, budget), p=original)
     if not extended:
         return original, draws
-    speech = np.flatnonzero(domains == "speech")
-    if not len(speech) or not original[speech].sum():
-        raise ValueError("A paired speech experiment requires a historical speech stratum.")
     desired = original.copy()
-    desired[speech] = original[speech].sum() * _distribution(training, speech, scores)
-    # Keep common probability mass in place. Only excess speech draws need reassignment.
-    deficit = np.maximum(0, desired - original)
-    if deficit.sum() > 0:
-        reroll = rng.random(draws.shape) >= desired[draws] / original[draws]
-        draws[reroll] = rng.choice(len(base), size=reroll.sum(), p=deficit / deficit.sum())
+    for domain in ("speech", "singing", "mixed"):
+        indices = np.flatnonzero(domains == domain)
+        if base[indices].all():
+            continue
+        mass = original[indices].sum()
+        if mass == 0:
+            raise ValueError(f"A paired experiment needs historical {domain} windows to extend this domain.")
+        desired[indices] = mass * _distribution(training, indices, scores)
+        deficit = np.maximum(0, desired[indices] - original[indices])
+        if deficit.sum() > 0:
+            eligible = domains[draws] == domain
+            previous = draws[eligible]
+            reroll = eligible.copy()
+            reroll[eligible] = rng.random(previous.shape) >= desired[previous] / original[previous]
+            draws[reroll] = rng.choice(indices, size=reroll.sum(), p=deficit / deficit.sum())
     return desired, draws
 
 

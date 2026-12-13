@@ -13,6 +13,7 @@ from .contextual_dataset import ContextualTimingDataset
 from .contextual_initialization import load_contextual_initial_weights
 from .contextual_model import ContextualTimingModel
 from .contextual_training import load_contextual_corpus, verify_contextual_parent_inference
+from .data import restrict_supervision
 from .export import file_hash
 from .generation_snap_validation import _package_snapshot
 from .initialization import load_initial_weights
@@ -38,18 +39,6 @@ class GenerationSources:
                 raise ValueError("Generation output must be separate from all parent and data resources.")
         if output.exists() or output.is_symlink():
             raise ValueError("Use a fresh, empty output location.")
-
-
-def restrict_supervision(target: np.ndarray, mask: np.ndarray, ranges: list[dict], begin: int):
-    """Keep the exact checked closing edge, without extending its Gaussian into unknown audio."""
-    times = (begin + np.arange(mask.shape[-1])) * .01
-    known, closing = np.zeros_like(times, dtype=bool), np.zeros_like(times, dtype=bool)
-    for region in ranges:
-        known |= (times >= region["start"] - 1e-9) & (times < region["end"] - 1e-9)
-        closing |= np.abs(times - region["end"]) <= 1e-9
-    mask[:, :, ~known] = 0
-    closed = closing & ~known
-    mask[:, 2, closed] = target[:, 2, closed] == 1
 
 
 class GenerationDataset(ContextualTimingDataset):

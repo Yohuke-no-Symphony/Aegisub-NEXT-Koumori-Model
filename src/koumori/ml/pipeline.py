@@ -10,6 +10,8 @@ from uuid import uuid4
 
 from ..data.curated import resolve_config_path
 from ..data.prepare import prepare_corpus
+from ..data.quarantine import Quarantine, check_prepared
+from ..data.splits import training_sources, verify_training_sources
 from .data import load_corpus, prepare_features
 from .export import file_hash
 from .frontend import make_frontend, save_json
@@ -109,9 +111,14 @@ def run_pipeline(workspace: Path, version: str, *, config: Path | None = None, d
         raise ValueError("Versioned training requires an explicit curated source_manifest.")
     source_manifest = resolve_config_path(config, configuration["source_manifest"])
     source = json.loads(source_manifest.read_text())
+    quarantine = Quarantine.read(config.parent.parent)
+    train_only = training_sources(config.parent.parent)
+    if (paths["prepared"] / "corpus.json").exists():
+        check_prepared(paths["prepared"], config.parent.parent)
     parameters = {"seeds": seeds or [17, 29, 43], "epochs": epochs, "patience": patience,
                   "batch_size": batch_size, "device": device, "loss_objective": objective}
     identity = {"config_sha256": file_hash(config), "source_manifest_sha256": file_hash(source_manifest),
+                "quarantine_sha256": quarantine.sha256, "training_only_media": sorted(train_only),
                 "source_code_sha256": source_hash(), "parameters": parameters}
     paths["run"].mkdir(parents=True, exist_ok=True)
     state_path = paths["run"] / "pipeline.json"
@@ -128,6 +135,9 @@ def run_pipeline(workspace: Path, version: str, *, config: Path | None = None, d
         print(json.dumps({"event": "pipeline_stage_complete", "version": version, "stage": stage}), flush=True)
 
     def assert_inputs():
+        quarantine.check_current()
+        if train_only != training_sources(config.parent.parent):
+            raise ValueError("Training source selection changed during processing.")
         if file_hash(config) != identity["config_sha256"] or file_hash(source_manifest) != identity["source_manifest_sha256"]:
             raise ValueError("Curated source/config changed during this versioned run.")
         if source_hash() != identity["source_code_sha256"]:
@@ -141,9 +151,13 @@ def run_pipeline(workspace: Path, version: str, *, config: Path | None = None, d
             complete("data")
             manifests = paths["corpus"] / "data/manifests"
             recordings = load_corpus(paths["corpus"], manifests / "recordings.jsonl", manifests / "segments.jsonl")
+            quarantine.check_recordings(recordings)
+            verify_training_sources(recordings, train_only)
             frontend = prepare_features(recordings, make_frontend(), paths["prepared"] / "features")
+            quarantine.check_current()
             save_json(paths["prepared"] / "frontend.json", frontend)
-            save_json(paths["prepared"] / "corpus.json", {"schema_version": 1, "model_version": version, "recordings": recordings})
+            save_json(paths["prepared"] / "corpus.json", {"schema_version": 1, "model_version": version,
+                                                         "recordings": recordings, **quarantine.metadata()})
             complete("prepare")
             context = source_history(recordings, source, paths["artifacts"], version)
             context["sourceManifestSha256"] = identity["source_manifest_sha256"]
@@ -161,6 +175,7 @@ def run_pipeline(workspace: Path, version: str, *, config: Path | None = None, d
                 complete("overfit")
             frozen = paths["run"] / "evaluation-freeze.json"
             if not frozen.exists():
+                quarantine.check_current()
                 train(paths["prepared"], paths["run"], parameters["seeds"], epochs, patience,
                       batch_size, device, objective=objective, version=version)
             complete("train")

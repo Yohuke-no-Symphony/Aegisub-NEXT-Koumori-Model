@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 
 from koumori import workflow
+from koumori.data import export_segments
 from koumori.data.media import sha256_file
 from koumori.ml.frontend import save_json
 from koumori.ml.speech_encoder import CHECKPOINT_SHA256
@@ -37,9 +38,11 @@ def analysis_case(tmp_path, monkeypatch):
         media.append({"media_path": str(video), "duration_seconds": 10., "audio_stream_index": 1})
     save_json(root / "data/source-manifest.json", {"schema_version": 2, "status": "complete", "items": items})
 
-    def inspect(source, cache, workers):
-        save_json(cache, media)
-        return media
+    def inspect(source, cache, workers, audio_streams, excluded):
+        active = [record for record in media if Path(record["media_path"]) not in excluded]
+        assert all(audio_streams[Path(record["media_path"])] == record["audio_stream_index"] for record in active)
+        save_json(cache, active)
+        return active
 
     monkeypatch.setattr(workflow, "inventory_media", inspect)
     return root, config, root / "artifacts/analyses/check"
@@ -57,6 +60,15 @@ def test_analysis_handles_small_corpora_and_preserves_partial_editorial_coverage
     assert not list(root.rglob("*.wav"))
 
 
+def test_analysis_reports_hash_probe_and_pending_counts_without_affecting_artifacts(analysis_case):
+    messages = []
+    result = workflow.analyze_corpus(*analysis_case, progress=messages.append)
+    assert [row["phase"] for row in messages] == ["hash"] * 4 + ["probe"] + ["labels"] * 4
+    assert messages[-1] == {"event": "analysis", "phase": "labels", "completed": 4, "total": 4,
+                            "title": result["recordings"][-1]["title"], "pending": 0}
+    assert "progress" not in result
+
+
 def test_completed_analysis_reuses_only_fully_verified_inputs_without_writing(analysis_case):
     root, config, output = analysis_case
     first = workflow.analyze_corpus(root, config, output)
@@ -66,6 +78,56 @@ def test_completed_analysis_reuses_only_fully_verified_inputs_without_writing(an
     (output / "media.json").write_text("[]")
     with pytest.raises(ValueError, match="evidence changed"):
         workflow.analyze_corpus(root, config, output)
+
+
+def test_quarantine_invalidates_analysis_on_add_edit_remove_and_during_processing(analysis_case):
+    root, config, output = analysis_case
+    workflow.analyze_corpus(root, config, output)
+    manifest = root / "data/source-manifest.json"
+    held = {"video_sha256": json.loads(manifest.read_bytes())["items"][0]["video_sha256"], "reason": "wrong cut"}
+    policy = root / "data/quarantine.json"
+    save_json(policy, {"schema_version": 1, "items": [held]})
+    with pytest.raises(ValueError, match="inputs or evidence changed"):
+        workflow.analyze_corpus(root, config, output)
+    current = output.with_name("filtered")
+    result = workflow.analyze_corpus(root, config, current)
+    assert result["quarantined_count"] == 1 and result["quarantined"] == [held]
+    assert result["pair_count"] == len(json.loads((current / "media.json").read_bytes())) == 3
+    assert result["input_identity"]["quarantine_sha256"] == sha256_file(policy)
+    assert held["video_sha256"] not in {pair["video_sha256"] for pair in result["input_identity"]["pairs"]}
+    status = workflow.workspace_status(root, config)
+    assert (status["registered_pairs"], status["active_pairs"], status["quarantined_count"]) == (4, 3, 1)
+    save_json(policy, {"schema_version": 1, "items": [dict(held, reason="different reason")]})
+    with pytest.raises(ValueError, match="inputs or evidence changed"):
+        workflow.analyze_corpus(root, config, current)
+    destination = output.with_name("race")
+    with pytest.raises(ValueError, match="Quarantine changed"):
+        workflow.analyze_corpus(root, config, destination, progress=lambda _: policy.unlink(missing_ok=True))
+    assert not destination.exists()
+    with pytest.raises(ValueError, match="inputs or evidence changed"):
+        workflow.analyze_corpus(root, config, current)
+
+
+def test_quarantine_blocks_clip_export_by_path_or_digest_and_excludes_from_bulk(analysis_case, monkeypatch):
+    root, config, _ = analysis_case
+    item = json.loads((root / "data/source-manifest.json").read_bytes())["items"][0]
+    held = {"video_sha256": item["video_sha256"]}
+    policy = root / "data/quarantine.json"
+    save_json(policy, {"schema_version": 1, "items": [held]})
+    dest = root / "artifacts/segments/clean"
+
+    def export(entry, *_):
+        assert entry["item"]["video_sha256"] != held["video_sha256"]
+        return [{"category": "ordinary"}]
+
+    monkeypatch.setattr(export_segments, "_export_source", export)
+    for selector in (item["video_path"], item["video_sha256"]):
+        with pytest.raises(ValueError, match="Quarantined"):
+            export_segments.export_segments(config, dest, media=selector)
+        assert not dest.exists()
+    result = export_segments.export_segments(config, dest)
+    assert result["count"] == 3 and result["quarantined"] == [held]
+    assert result["quarantine_sha256"] == sha256_file(policy)
 
 
 @pytest.mark.parametrize("fault", ["valid", "pair_count", "linked_report"])

@@ -9,16 +9,21 @@ from collections import Counter, defaultdict
 from collections.abc import Sequence
 from pathlib import Path
 
-from ..data.splits import source_groups
+from ..data.media import fingerprint_inventory_signature
+from ..data.quarantine import Quarantine, managed_project
+from ..data.splits import source_groups, training_sources, verify_training_sources
 
 _AUDITED = {"project_and_verified_audio_overlap", "curated_previous_groups_and_verified_audio_overlap"}
 
 
-def _read(prepared: Path) -> tuple[dict, str]:
+def _read(prepared: Path, policy: Quarantine | None = None) -> tuple[dict, str]:
     data = (prepared / "corpus.json").read_bytes()
     corpus = json.loads(data)
     if corpus.get("schema_version") != 1 or not corpus.get("recordings"):
         raise ValueError("Expected a complete prepared corpus.")
+    if policy is not None:
+        policy.check_recordings(corpus["recordings"])
+        policy.check_identity(corpus)
     records, ids, splits = {}, set(), {}
     for row in corpus["recordings"]:
         if row.get("source_group_evidence") not in _AUDITED:
@@ -36,7 +41,7 @@ def _read(prepared: Path) -> tuple[dict, str]:
     return records, hashlib.sha256(data).hexdigest()
 
 
-def _fingerprints(prepared: Path, records: dict) -> dict:
+def _fingerprints(prepared: Path, records: dict, *, historical: bool = False) -> dict:
     """Bind the matching inventory when the original versioned workspace is available."""
     inventory = prepared.parent.parent / "corpora" / prepared.name / "data" / "inventory"
     if not inventory.is_dir():
@@ -45,8 +50,9 @@ def _fingerprints(prepared: Path, records: dict) -> dict:
     payloads = {name: (inventory / (name + ".json")).read_bytes() for name in files}
     candidates, verified, rejected = (json.loads(payloads[name]) for name in files)
     ordered = sorted(records.values(), key=lambda row: Path(row["relative_path"]))
-    identity = [{key: row[key] for key in ("id", "size_bytes", "mtime_ns")} for row in ordered]
-    signature = hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()
+    signature = fingerprint_inventory_signature(ordered)
+    if signature != candidates["inventory_signature"] and (historical or all("audio_stream_index" not in r for r in ordered)):
+        signature = fingerprint_inventory_signature(ordered, legacy=True)
     if (candidates["algorithm"] != "spectral-overlap-v1" or candidates["inventory_signature"] != signature):
         raise ValueError("The fingerprint inventory does not describe this prepared corpus.")
 
@@ -72,14 +78,19 @@ def _joint_groups(old: dict, current: dict) -> dict:
         for digest, row in records.items():
             for key in ("source_group_id", "audio_sha256"):
                 links[key, row[key]].add(digest)
-    media = [{"project": digest, "id": digest} for digest in current]
+    media = [{"project": digest, "id": digest} for digest in sorted(old.keys() | current.keys())]
     return source_groups(media, [], [sorted(group) for group in links.values() if len(group) > 1])
 
 
 def _compute(previous: Path, prepared: Path, exclude: Sequence[str]) -> dict:
     old, old_hash = _read(previous)
-    current, new_hash = _read(prepared)
-    if old.keys() - current.keys():
+    project = managed_project(prepared, prepared.parent.parent)
+    policy = Quarantine.read(project)
+    current, new_hash = _read(prepared, policy)
+    required = training_sources(project)
+    verify_training_sources(list(current.values()), required)
+    removed = old.keys() - current.keys()
+    if removed - policy.items.keys():
         raise ValueError("Incremental audit requires the complete historical media in the new fingerprint inventory.")
     if isinstance(exclude, str) or not all(isinstance(item, str) for item in exclude):
         raise ValueError("Exclusions must be a sequence of recording IDs or media hashes.")
@@ -89,6 +100,7 @@ def _compute(previous: Path, prepared: Path, exclude: Sequence[str]) -> dict:
         raise ValueError(f"Unknown exclusion: {sorted(unknown)}")
     groups = _joint_groups(old, current)
     protected = {groups[identities.get(item, item)] for item in exclusions}
+    protected.update(groups[digest] for digest in removed)
     previous_splits = defaultdict(set)
     for digest, row in old.items():
         previous_splits[groups[digest]].add(row["split"])
@@ -127,10 +139,13 @@ def _compute(previous: Path, prepared: Path, exclude: Sequence[str]) -> dict:
                          "joint_group_id": group, "historical_group_splits": sorted(history),
                          "split": split, "previous_split": original.get("split"),
                          "previous_id": original.get("id"), "previous_source_group_id": original.get("source_group_id")})
+    if any(current[digest]["id"] not in pools["train_extended"] for digest in required):
+        raise ValueError("A training-only source conflicts with a protected source or historical holdout.")
     return {"schema_version": 1, "purpose": "incremental_generation_regression",
             "previous_corpus_sha256": old_hash, "prepared_corpus_sha256": new_hash,
-            "fingerprints": {"previous": _fingerprints(previous, old), "prepared": _fingerprints(prepared, current)},
+            "fingerprints": {"previous": _fingerprints(previous, old, historical=True), "prepared": _fingerprints(prepared, current)},
             "independent_test_verified": False, "exclusions": exclusions, "transitions": dict(sorted(transitions.items())),
+            **({"removed_by_quarantine": sorted(removed)} if removed else {}),
             "exposure": exposure, **pools}
 
 

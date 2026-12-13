@@ -1,0 +1,9 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:AegiNext.Koumori.Tools.Desktop.ViewModels"
+             x:Class="AegiNext.Koumori.Tools.Desktop.Views.FilterBar" x:DataType="vm:ShellViewModel">
+  <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
+    <TextBox Text="{Binding Search}" PlaceholderText="搜索素材名称或字幕路径" />
+    <CheckBox Grid.Column="1" IsChecked="{Binding IssuesOnly}" Content="仅部分已校或待复核" />
+  </Grid>
+</UserControl>

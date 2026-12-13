@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import random
+import re
 from collections import defaultdict
+from pathlib import Path
 
 from .media import stable_id
 
@@ -34,8 +37,38 @@ def source_groups(media: list[dict], audio_links: list[dict], overrides: list[li
     return {item["id"]: identifiers[find(item["project"])] for item in media}
 
 
+def training_sources(project: Path) -> frozenset[str]:
+    path = project / "data/training-sources.json"
+    if path.is_symlink():
+        raise ValueError("Training source selection must be a local file.")
+    if not path.exists():
+        return frozenset()
+    obj = json.loads(path.read_bytes())
+    if (not isinstance(obj, dict) or type(obj.get("schema_version")) is not int or obj["schema_version"] != 1
+            or not isinstance(obj.get("media_sha256"), list)
+            or any(not isinstance(key, str) or not re.fullmatch("[0-9a-f]{64}", key) for key in obj["media_sha256"])):
+        raise ValueError("Invalid training-sources.json; expected a list of complete media SHA-256 values.")
+    return frozenset(obj["media_sha256"])
+
+
+def _training_groups(records: list[dict], required: frozenset[str]) -> set[str]:
+    if not required:
+        return set()
+    groups = {r["media_sha256"]: r["source_group_id"] for r in records if r.get("media_sha256") in required}
+    if missing := required - groups.keys():
+        raise ValueError(f"Missing training-only media: {sorted(missing)}")
+    return set(groups.values())
+
+
+def verify_training_sources(records: list[dict], required: frozenset[str]) -> None:
+    groups = _training_groups(records, required)
+    if groups and any(row["split"] != "train" and row["source_group_id"] in groups for row in records):
+        raise ValueError("Prepared split conflicts with a training-only source group. Prepare a new version.")
+
+
 def split_groups(recordings: list[dict], segments: list[dict], ratios: dict[str, float], seed: int,
-                 *, minimum_holdout_groups: int = 1, minimum_train_singing_fraction: float = 0.0) -> dict[str, str]:
+                 *, minimum_holdout_groups: int = 1, minimum_train_singing_fraction: float = 0.0,
+                 train_only: frozenset[str] = frozenset()) -> dict[str, str]:
     """Balance whole sources across duration and authored domain intervals without model outcomes."""
     names = ("train", "validation", "test")
     if abs(sum(ratios.values()) - 1.0) > 1e-9 or set(ratios) != set(names) or any(value <= 0 for value in ratios.values()):
@@ -58,6 +91,10 @@ def split_groups(recordings: list[dict], segments: list[dict], ratios: dict[str,
     keys = sorted(features)
     if len(keys) < 1 + 2 * minimum_holdout_groups:
         raise ValueError(f"At least {1 + 2 * minimum_holdout_groups} independent source groups are required")
+    fixed = _training_groups(recordings, train_only)
+    movable = [key for key in keys if key not in fixed]
+    if len(movable) < 2 * minimum_holdout_groups:
+        raise ValueError("Training-only groups leave too few independent holdout sources.")
     totals = [sum(features[key][index] for key in keys) for index in range(6)]
     weights = (4.0, 2.0, 3.0, 1.0, 1.0, 0.15)
     required_domains = [index for index in (3, 4) if sum(features[key][index] > 0 for key in keys) >= 3]
@@ -83,19 +120,19 @@ def split_groups(recordings: list[dict], segments: list[dict], ratios: dict[str,
     importance = {key: sum(features[key][index] / max(totals[index], 1.0) for index in range(5)) for key in keys}
     for restart in range(12):
         priorities = {key: importance[key] * (1.0 if restart == 0 else rng.uniform(0.65, 1.35)) for key in keys}
-        order = sorted(keys, key=lambda key: (-priorities[key], hashlib.sha256(f"{seed}:{key}".encode()).hexdigest()))
+        order = sorted(keys, key=lambda key: (key not in fixed, -priorities[key], hashlib.sha256(f"{seed}:{key}".encode()).hexdigest()))
         rows = [[0.0] * 6 for _ in names]
         assignment: dict[str, int] = {}
         for key in order:
             vector = features[key]
-            choice = min(range(3), key=lambda split: (row_score(changed(rows[split], add=vector), split, False) - row_score(rows[split], split, False), split))
+            choice = 0 if key in fixed else min(range(3), key=lambda split: (row_score(changed(rows[split], add=vector), split, False) - row_score(rows[split], split, False), split))
             assignment[key] = choice
             rows[choice] = changed(rows[choice], add=vector)
         for _ in range(50):
             scores = [row_score(row, split, True) for split, row in enumerate(rows)]
             improvement = 1e-12
             operation = None
-            for key in keys:
+            for key in movable:
                 source = assignment[key]
                 for target in range(3):
                     if target == source:
@@ -105,9 +142,9 @@ def split_groups(recordings: list[dict], segments: list[dict], ratios: dict[str,
                     gain = scores[source] + scores[target] - row_score(left, source, True) - row_score(right, target, True)
                     if gain > improvement:
                         improvement, operation = gain, (key, None, source, target, left, right)
-            for position, key in enumerate(keys):
+            for position, key in enumerate(movable):
                 source = assignment[key]
-                for other in keys[position + 1:]:
+                for other in movable[position + 1:]:
                     target = assignment[other]
                     if target == source:
                         continue

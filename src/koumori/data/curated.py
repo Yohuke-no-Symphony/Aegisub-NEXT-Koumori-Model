@@ -2,13 +2,17 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import unicodedata
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
-from .media import sha256_file
+from .ass import recover_events
+from .mapping import event_counts, load_profile, recover_mapped, supervised_ranges
+from .media import MEDIA_EXTENSIONS, sha256_file
 from .merge_ass import unknown_ranges
 from .splits import merge_ranges
 
@@ -31,11 +35,12 @@ def _archive_path(root: Path, value: str) -> Path:
     return path
 
 
-def discover_pairs(source_root: Path, workers: int = 4) -> list[dict]:
-    """Discover exactly one video and one same-stem ASS per directory, with content identities."""
+def discover_pairs(source_root: Path, workers: int = 4, *,
+                   progress: Callable[[int, int], None] | None = None) -> list[dict]:
+    """Discover one media file and one same-stem ASS per pair, with content identities."""
     grouped = {}
     for path in sorted(source_root.rglob("*")):
-        if not path.is_file() or path.suffix.lower() not in VIDEO_EXTENSIONS | {".ass"}:
+        if not path.is_file() or path.suffix.lower() not in MEDIA_EXTENSIONS | {".ass"}:
             continue
         relative = path.relative_to(source_root)
         resolved = _archive_path(source_root, relative.as_posix())
@@ -58,16 +63,54 @@ def discover_pairs(source_root: Path, workers: int = 4) -> list[dict]:
                 "ass_sha256": sha256_file(pair["ass_path"])}
 
     with ThreadPoolExecutor(max_workers=workers) as pool:
-        return list(pool.map(identify, grouped.values()))
+        pairs = []
+        for pair in pool.map(identify, grouped.values()):
+            pairs.append(pair)
+            if progress is not None:
+                progress(len(pairs), len(grouped))
+        return pairs
+
+
+def _registration_evidence(entry: dict, project: Path) -> None:
+    item = entry["item"]
+    mapped = any(field in item for field in ("mapping_profile_path", "mapping_profile_sha256", "declared_ranges"))
+    if not item.get("registration_provenance_path"):
+        if mapped:
+            raise ValueError(f"Missing registration mapping evidence: {item['ass_path']}")
+        return
+    report_bytes = _archive_path(project, item["registration_provenance_path"]).read_bytes()
+    if hashlib.sha256(report_bytes).hexdigest() != item.get("registration_provenance_sha256"):
+        raise ValueError(f"Registration provenance hash mismatch: {item['ass_path']}")
+    report = json.loads(report_bytes)
+    if (report.get("status") != "complete" or report.get("schema_version") != 1
+            or report.get("media", {}).get("audio_stream_index") != item["audio_stream_index"]
+            or report.get("output_ass_sha256") != item["ass_sha256"]
+            or report.get("revision") != item.get("registration_revision")
+            or any(report.get(key) != item.get(key) for key in ("video_sha256", "domain", "known_ranges", "unknown_ranges"))):
+        raise ValueError(f"Registration provenance does not describe the active pair: {item['ass_path']}")
+    entry["registration"] = report
+    if not mapped and report.get("domain_policy") != "mapping_profile":
+        return
+    fields = ("mapping_profile_path", "mapping_profile_sha256", "mapping_profile_name", "declared_ranges",
+              "mapping_tolerance_seconds", "pending_events", "supervised_recovered_event_count")
+    if (report.get("domain_policy") != "mapping_profile"
+            or any(key not in item or report.get(key) != item[key] for key in fields)
+            or report.get("archived_files", {}).get(item["mapping_profile_path"]) != item["mapping_profile_sha256"]):
+        raise ValueError(f"Registration mapping evidence mismatch: {item['ass_path']}")
+    snapshot = _archive_path(project, item["mapping_profile_path"]).read_bytes()
+    if hashlib.sha256(snapshot).hexdigest() != item["mapping_profile_sha256"]:
+        raise ValueError(f"Registration mapping snapshot hash mismatch: {item['ass_path']}")
+    entry["mapping_profile"] = load_profile(json.loads(snapshot))
 
 
 def load_curated_sources(manifest_path: Path, source_root: Path, provenance_root: Path,
-                         workers: int = 4) -> dict[Path, dict]:
+                         workers: int = 4, *, project_root: Path | None = None,
+                         progress: Callable[[int, int], None] | None = None) -> dict[Path, dict]:
     """Validate archived pairs, coverage and merge provenance before producing any training outputs."""
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     if manifest.get("schema_version") != 2 or manifest.get("status") != "complete" or not manifest.get("items"):
         raise ValueError("Curated source manifest must be a completed, nonempty schema version 2 archive")
-    pairs = discover_pairs(source_root, workers)
+    pairs = discover_pairs(source_root, workers, progress=progress)
     by_hash = {}
     for pair in pairs:
         digest = pair["video_sha256"]
@@ -92,7 +135,8 @@ def load_curated_sources(manifest_path: Path, source_root: Path, provenance_root
             raise ValueError(f"Curated pair lacks checked-source provenance: {item['ass_path']}")
         duration = item["duration_seconds"]
         known = item["known_ranges"]
-        if not math.isfinite(duration) or duration <= 0 or not known:
+        if (not math.isfinite(duration) or duration <= 0
+                or not known and not (item.get("mapping_profile_path") and item.get("supervised_recovered_event_count") == 0)):
             raise ValueError(f"Curated pair has no valid checked coverage: {item['ass_path']}")
         unknown = unknown_ranges(known, duration)
         if known != merge_ranges(known) or unknown != item["unknown_ranges"]:
@@ -110,6 +154,7 @@ def load_curated_sources(manifest_path: Path, source_root: Path, provenance_root
 
     def verify(entry: dict) -> dict:
         item = entry["item"]
+        _registration_evidence(entry, project_root or provenance_root)
         if entry["provenance_path"] is not None:
             provenance = json.loads(entry["provenance_path"].read_text(encoding="utf-8"))
             if (provenance.get("schema_version") != 1 or provenance["output_sha256"] != item["ass_sha256"]
@@ -133,6 +178,41 @@ def load_curated_sources(manifest_path: Path, source_root: Path, provenance_root
         verified = list(pool.map(verify, entries))
     print(f"curated archive: {len(verified)} video/ASS pairs verified", flush=True)
     return {entry["ass_path"]: entry for entry in verified}
+
+
+def curated_audio_streams(sources: dict[Path, dict]) -> dict[Path, int]:
+    """Select the archived stream even when the previous workspace cached a different track."""
+    return {entry["media_path"]: entry["item"]["audio_stream_index"] for entry in sources.values()}
+
+
+def curated_events(entry: dict, document: dict, tolerance: float) -> tuple[list[dict], list[dict], list[dict]]:
+    """Use one frozen label and coverage policy for inventory, preparation and supervised examples."""
+    item = entry["item"]
+    if document["sha256"] != item["ass_sha256"]:
+        raise ValueError(f"Curated ASS changed during processing: {entry['ass_path']}")
+    if "mapping_profile" in entry:
+        events, exclusions = recover_mapped(document, entry["mapping_profile"], item["mapping_tolerance_seconds"])
+        ranges = supervised_ranges(item["declared_ranges"], item["duration_seconds"], events, exclusions)
+        if ranges != item["known_ranges"]:
+            raise ValueError(f"Supervised mapping coverage changed: {entry['ass_path']}")
+    else:
+        events, exclusions = recover_events(document, tolerance)
+        if item.get("domain") in ("speech", "singing"):
+            for event in events:
+                event["domain"] = item["domain"]
+    attach_merge_provenance(entry, document, events)
+    retained, outside = [], []
+    for event in events:
+        if any(span["start"] <= event["start"] and event["end"] <= span["end"] for span in item["known_ranges"]):
+            retained.append(event)
+        else:
+            outside.append(event)
+    if "mapping_profile" in entry:
+        counts = event_counts(retained, exclusions)
+        if (len(retained) != item["supervised_recovered_event_count"]
+                or any(item[key] != value for key, value in counts.items())):
+            raise ValueError(f"Supervised mapping counts changed: {entry['ass_path']}")
+    return retained, outside, exclusions
 
 
 def validate_curated_media(entry: dict, recording: dict) -> None:

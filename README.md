@@ -16,7 +16,7 @@
   <a href="#5-preview-accept-and-install-in-aeginext">Use in AegiNext</a>
 </p>
 
-Koumori trains AegiNext's automatic timing and smart snapping models on manually reviewed ASS subtitles and their matching video audio. It learns how the original subtitles were timed, including cue breaks, gaps, and overlaps. Its output consists of subtitle time intervals.
+Koumori trains AegiNext's automatic timing and smart snapping models on manually reviewed ASS subtitles and matching audio files or video soundtracks. It learns how the original subtitles were timed, including cue breaks, gaps, and overlaps. Its output consists of subtitle time intervals.
 
 The current accepted model is **2026.10.25.14**. It is installed in `artifacts/model/`, with the previous version in `artifacts/model.previous/`. The model supports Windows x64 and macOS on Apple Silicon.
 
@@ -38,7 +38,7 @@ Script parameters resolve relative paths from the **repository root**, regardles
 
 ## 2. Add reviewed samples
 
-You can stage a video and its matching reviewed ASS file in `data/incoming/`. Register the pair so the import tool can copy the files, standardize their names, compute hashes, and update the manifest.
+You can stage a media file (MP4, MKV, MOV, M4V, M4A, MP3, WAV or FLAC) and its matching reviewed ASS file in `data/incoming/`. Register the pair so the import tool can copy the files, standardize their names, compute hashes, and update the manifest.
 
 ### Import with the Codex skill
 
@@ -53,34 +53,60 @@ The skill runs `AddSample`. Start training separately. If you reviewed only part
 
 Anyone with the full repository, including `.agents/skills/`, can use the skill. If the skill list has yet to refresh, restart Codex. Install it under `~/.agents/skills/` only if you need it across multiple projects.
 
-### Import with the Terminal.Gui tool
+### Desktop, terminal and command line
 
-Install the **.NET 10 SDK**, then run the tool in an interactive terminal.
-
-```powershell
-pwsh ./scripts/sample-import.ps1
-
-# Prefill both paths, then confirm review coverage and run the import in the form.
-pwsh ./scripts/sample-import.ps1 `
-  -Video 'data/incoming/sample.mp4' -Ass 'data/incoming/sample.ass'
-```
-
-The form lets you select files, set the title and content type, declare full or partial review coverage, and choose whether to replace a registered ASS file. It also shows live logs and lets you cancel. When you select just one file, the tool looks for a unique match with the same basename in that directory. You must explicitly declare review coverage before importing.
-
-Run the tool in an interactive terminal such as Terminal, iTerm2, or Windows Terminal. You can paste paths into the form. Dragging files into the terminal inserts their paths at the current input.
+Install the **.NET 10 SDK**. From the repository root, the four commands below build both apps, start the Avalonia desktop, open the Terminal.Gui dashboard, and print CLI help, respectively.
 
 ```powershell
-# Build only.
-pwsh ./scripts/sample-import.ps1 Build
-
-# Publish framework-dependent builds for users with the .NET 10 Runtime installed.
-pwsh ./scripts/sample-import.ps1 Publish -RuntimeIdentifier win-x64
-pwsh ./scripts/sample-import.ps1 Publish -RuntimeIdentifier osx-arm64
+pwsh ./tools.ps1 Build -Target All
+pwsh ./tools.ps1
+pwsh ./tools.ps1 Run -Target Cli
+pwsh ./tools.ps1 Run -Target Cli -ToolArgs --help
 ```
 
-Published builds go to `artifacts/tools/sample-import/<platform>/build-<ID>/`. Run `koumori-sample-import.exe` on Windows or `./koumori-sample-import` on macOS from a terminal. If the tool is outside the repository, pass `--project <repository-root>`. Users still need this repository and the PowerShell, uv, and FFmpeg environment described above. Logs are written to `artifacts/sample-import/logs/`. Publish targets are Windows x64 and macOS Apple Silicon.
+Desktop and Cli share Core in the [tools solution](tools/AegiNext.Koumori.Tools.sln). Both call the project's PowerShell and Python workflows. Opening either client reads the existing corpus, results and job history. Training and model installation are separate operations.
 
-You can also register samples directly from the command line.
+1. **Import.** Select the media and reviewed ASS. The picker can find a unique same-stem companion. Declare full coverage or supply a ranges JSON file. Rendered footage, audio files and specific audio streams are supported. The stream index is the absolute `ffprobe` stream index. A new recording uses its first audio stream by default. Override stale ASS references only after checking that the selected media matches the subtitle timeline. The override keeps the original cue times.
+2. **Mapping.** Scan the ASS, inspect examples and counts by style, actor and effect, and edit role, language, domain and usage. Unmapped entries start as pending. Choose a usage, add rules to the draft and save locally. Save As exports a portable JSON profile. Both clients show matches and translations that still need pairing.
+3. **Analysis.** Choose a fresh version. Follow file checks, media inspection, cue analysis and pending counts in the job log. Filter by title, subtitle path or review status, inspect individual findings and load a recording for revision. Explicitly enable updates and declare coverage again. Use a new version after a revision.
+4. **Preparation and training.** Prepare features for the reviewed report. Select the prepared version, device and hyperparameters. Projects with a pinned baseline open on incremental training. Acoustic training, context extraction, context training and the full pipeline are also available. The results distinguish selection metrics, baseline measurements and acceptance status.
+5. **Jobs.** The two clients share an exclusive workspace lock and job history. In another terminal, use `jobs`, `logs <id> --lines 200` and `cancel <id>` to inspect work and request cancellation. Imports have their own log and cancel controls in the import form. Finish or cancel local work before closing the client. Training exports a candidate. Section 5 covers acceptance and installation.
+
+Adapt the [example profile](docs/mapping.example.json) to your subtitle conventions and check the preview before importing. Use `--fully-checked` only for fully reviewed media. Commands emit JSON on stdout and progress on stderr. The logs command prints plain text.
+
+```powershell
+pwsh ./tools.ps1 -Target Cli -ToolArgs workspace
+pwsh ./tools.ps1 -Target Cli -ToolArgs profiles --ass data/incoming/song.ass
+pwsh ./tools.ps1 -Target Cli -ToolArgs preview --ass data/incoming/song.ass --mapping-profile docs/mapping.example.json
+pwsh ./tools.ps1 -Target Cli -ToolArgs import --media data/incoming/song.m4a --ass data/incoming/song.ass --title Song --mapping-profile docs/mapping.example.json --fully-checked
+pwsh ./tools.ps1 -Target Cli -ToolArgs analyze --version trial-01
+pwsh ./tools.ps1 -Target Cli -ToolArgs report trial-01
+pwsh ./tools.ps1 -Target Cli -ToolArgs prepare --version trial-01
+pwsh ./tools.ps1 -Target Cli -ToolArgs train --version trial-01 --device auto --epochs 80 --seeds 17,29,43
+pwsh ./tools.ps1 -Target Cli -ToolArgs run-report trial-01
+```
+
+The launcher action `Build -Target All` compiles the applications. The CLI subcommand `build --version <new-version>` runs the full training pipeline. For separate context steps, use `context --version trial-01` and `train-context --base-version trial-01 --version trial-01-context`. The legacy entry point `pwsh ./scripts/sample-import.ps1` opens the import form. Its `Publish -RuntimeIdentifier win-x64` or `osx-arm64` action publishes the framework-dependent `AegiNext.Koumori.Tools.Cli` for .NET 10 Runtime. Pass `--project <repository-root>` when running the executable outside the repository.
+
+### Local profiles and training baseline
+
+Save locally writes to `data/mappings/`. Put shared profiles in `configs/mappings/`. Both clients discover JSON profiles recursively. An explicit choice takes priority, followed by a verified registration snapshot matching the ASS hash. New input requires specific styles covering more than half of the authored lines, at least one primary match and no effective conflicts. Ranking considers concrete coverage, selector specificity and the number of matching combinations, in that order. Resolve ties and weak matches manually. Wildcard-only matches never select a profile automatically. Existing registrations retain their policy until explicitly revised.
+
+`data/quarantine.json` excludes incorrect pairs by full media SHA-256 while preserving the original archive. List required training media in `data/training-sources.json`. Assignment follows the entire source group. Prepare new features when the quarantine changes or the split no longer matches. Both files and `data/generation.json` are local. See [baseline and split audit](docs/generation-refinement.md) for the formats.
+
+Run `check-baseline` to verify the accepted package, model lineage, historical corpus hash and current split. Extract context and start refinement as separate steps. When context is missing the desktop offers extraction first and waits for a separate action to start training. The `train` and `build` commands start fresh acoustic training and the full training pipeline respectively.
+
+```powershell
+pwsh ./tools.ps1 -Target Cli -ToolArgs check-baseline --version trial-01
+pwsh ./tools.ps1 -Target Cli -ToolArgs context --version trial-01
+pwsh ./tools.ps1 -Target Cli -ToolArgs refine --version trial-01 --device auto --context-epochs 12
+```
+
+### Labelling and listening clips
+
+- Profiles match `style` exactly or use `*` for any style. Omitted or null `actor` and `effect` fields are wildcards. An empty string only matches a blank field. The desktop editor displays wildcards as `*`. More exact selectors take precedence. Ties with different labels are conflicts.
+- `primary` supplies training targets, `translation` associates translations with matching primary cues for the same role, `ignore` excludes nonvocal lines, and `pending` reserves decisions for review. Domains are `speech`, `singing` and `unknown`. An explicit template takes precedence over the recording domain. The importer stores a snapshot with each registration. Editing the original template leaves previous registrations intact. Unmapped, conflicting, pending and unpaired translation intervals are masked to avoid teaching false silence. Imports without a template retain the existing declaration and style fallback.
+- Preparation derives training intervals directly from registered media and labels. For listening copies, select a recording in the library and export its clips, or run `pwsh ./tools.ps1 -Target Cli -ToolArgs export --version clips-01 --source-media <registered-path-or-hash>`. Omitting `--source-media` exports the entire corpus. The new directory contains paired WAV and ASS clips under `singing`, `multi` and `ordinary`. Singing takes priority. Alternating labelled speakers count as collaboration. Simultaneous cues share one clip and retain separate subtitle lines. `segments.json` preserves original times, sample coordinates and provenance. Keep exported copies out of the source library.
 
 ### Register a fully reviewed clip
 
@@ -93,21 +119,21 @@ pwsh ./scripts/koumori.ps1 AddSample `
   -FullyChecked
 ```
 
-Use `-Domain speech` for spoken content, `singing` for vocals, or `mixed` for both. If unsure, omit `-Domain` to let the tool infer style. Explicit `speech` and `singing` values become training labels for the recording.
+Without a mapping profile, use `-Domain speech` for spoken content, `singing` for vocals, or `mixed` for both. If unsure, omit `-Domain` to let the tool infer style. Explicit `speech` and `singing` values become training labels for the recording.
 
 The tool preserves the inputs and creates a matched pair.
 
 ```text
 data/source/nano/<clip-title>/
-  nano_<first-12-characters-of-video-SHA256>.mp4
-  nano_<first-12-characters-of-video-SHA256>.ass
+  nano_<first-12-characters-of-media-SHA256>.mp4
+  nano_<first-12-characters-of-media-SHA256>.ass
 ```
 
 The tool updates `data/source-manifest.json` with the source ASS, file identities, and review coverage. The registered ASS references the new media filename and preserves the subtitle events and timing. Reimporting identical content reuses the existing copy.
 
 ### Register a partially reviewed clip
 
-Save the reviewed ranges as JSON in seconds. Each range must fall within the actual video duration.
+Save the reviewed ranges as JSON in seconds. Each range must fall within the actual media duration.
 
 ```json
 [
@@ -131,7 +157,7 @@ The training pipeline treats regions outside the reviewed ranges as unknown and 
 
 ### Replace a registered ASS
 
-Provide the revised ASS for the same video, pass `-ReplaceAss`, and declare the reviewed ranges again. The tool archives the original ASS, its review coverage, and its provenance.
+Provide the revised ASS for the same media, pass `-ReplaceAss`, and declare the reviewed ranges again. The tool archives the original ASS, its review coverage, and its provenance.
 
 ```powershell
 pwsh ./scripts/koumori.ps1 AddSample `
@@ -142,7 +168,7 @@ pwsh ./scripts/koumori.ps1 AddSample `
   -FullyChecked -ReplaceAss
 ```
 
-Use the import workflow to add files to `data/source/`. The data checks require all video and ASS files in that directory to be registered in pairs, with matching hashes and no duplicates.
+Use the import workflow to add files to `data/source/`. The data checks require all media and ASS files in that directory to be registered in pairs, with matching hashes and no duplicates.
 
 ## 3. Analyze and train
 
@@ -164,7 +190,7 @@ pwsh ./scripts/koumori.ps1 Build -Version $version
 `Analyze` can inspect small sets of samples before splitting the data or extracting audio. `Build` runs the full workflow.
 
 1. Check source files and review coverage.
-2. Extract 16 kHz mono audio aligned to the start of each video, audit audio fingerprints for shared sources, and split the corpus into training, validation, and test sets.
+2. Extract 16 kHz mono audio aligned to the start of each recording, audit audio fingerprints for shared sources, and split the corpus into training, validation, and test sets.
 3. Compute spectrogram energy, waveform energy, and spectral change features. Compute normalization statistics from the training set alone.
 4. Run a 100-step capacity check on actual training windows. Train with multiple seeds, select the base model using the validation set, and export a candidate.
 5. Prepare the verified Whisper-small encoder and extract context for the training and validation sets.
@@ -242,12 +268,14 @@ With the model enabled, opening a project with audio starts analysis in the back
 | Path | Contents |
 | --- | --- |
 | `configs/corpus.json` | Source paths, source groups, and split parameters |
-| `data/source/nano/` | Registered video and ASS pairs with matching basenames |
+| `data/source/nano/` | Registered media and ASS pairs with matching basenames |
 | `data/source-manifest.json` | Pairs, hashes, provenance, and reviewed or unknown ranges |
 | `data/source-provenance/` | Traceable copies of imported originals and revisions |
 | `.agents/skills/aeginext-koumori-import/` | Sample import skill discovered from the repository |
-| `tools/Koumori.SampleImport/` | Terminal.Gui import tool |
-| `artifacts/sample-import/logs/` | Terminal import logs |
+| `tools/AegiNext.Koumori.Tools.sln` | Training manager, shared core and tests |
+| `artifacts/workflow/jobs/` | Workspace jobs and logs |
+| `artifacts/segments/<version>/` | Listening copies and original times |
+| `artifacts/sample-import/logs/` | Desktop and terminal import logs |
 | `artifacts/tools/sample-import/` | Published Windows x64 and macOS arm64 terminal tools |
 | `artifacts/analyses/<version>/` | Quick data analysis reports |
 | `artifacts/corpora/<version>/` | Full data audit, split manifests, and aligned PCM audio |

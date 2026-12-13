@@ -79,6 +79,29 @@ Describe 'Koumori workflow command planning' {
         $script:options = New-KoumoriTestOptions
     }
 
+    It 'exports a single registered source to a separate directory without training' {
+        $script:options.SourceMedia = 'folder/声音 $(literal).m4a'
+        $plan = @(Get-KoumoriWorkflowPlan -ProjectRoot $script:projectRoot -Task ExportSegments -Options $script:options)
+        $plan.Count | Should -Be 1
+        $plan[0].Arguments | Should -Contain 'koumori.data.export_segments'
+        Get-KoumoriTestArgument $plan[0] '--media' | Should -BeExactly $script:options.SourceMedia
+        Get-KoumoriTestArgument $plan[0] '--output' | Should -Be (Join-Path $script:projectRoot 'artifacts/segments/workflow-test')
+    }
+
+    It 'checks the pinned baseline without training and forwards only explicit refinement parameters' {
+        $check = @(Get-KoumoriWorkflowPlan -ProjectRoot $script:projectRoot -Task CheckBaseline -Options $script:options)
+        $check.Count | Should -Be 1
+        $check[0].Arguments | Should -Contain 'koumori.ml.generation_workflow'
+        $check[0].Arguments | Should -Not -Contain '--train'
+        (Get-KoumoriTestArgument $check[0] '--version') | Should -Be 'workflow-test'
+        $script:options.ContextEpochs = 5
+        $plan = @(Get-KoumoriWorkflowPlan -ProjectRoot $script:projectRoot -Task Refine -Options $script:options)
+        $plan.Count | Should -Be 1
+        $plan[0].Arguments | Should -Contain '--train'
+        (Get-KoumoriTestArgument $plan[0] '--epochs') | Should -Be '5'
+        (Get-KoumoriTestArgument $plan[0] '--device') | Should -Be 'cpu'
+    }
+
     It 'plans Setup from the frozen dependency lock without running it' {
         $plan = @(Get-KoumoriWorkflowPlan -ProjectRoot $script:projectRoot -Task Setup)
 
@@ -250,6 +273,30 @@ Describe 'Koumori workflow command planning' {
         Get-KoumoriTestArgument $plan[0] '--title' | Should -Be $script:options.Title
         $plan[0].Arguments | Should -Contain '--fully-checked'
         $plan[0].Arguments | Should -Not -Contain '--replace-ass'
+    }
+
+    It 'keeps audio track zero and passes selected pair and mapping snapshot explicitly' {
+        $script:options.Remove('Video')
+        $script:options.Media = 'imports/录音 1.flac'
+        $script:options.AudioStreamIndex = 0
+        $script:options.UseSelectedMedia = $true
+        $script:options.MappingProfile = 'profiles/角色 $中文.json'
+        $plan = @(Get-KoumoriWorkflowPlan -ProjectRoot $script:projectRoot -Task AddSample -Options $script:options)
+        Get-KoumoriTestArgument $plan[0] '--video' | Should -Be (Join-Path $script:projectRoot $script:options.Media)
+        Get-KoumoriTestArgument $plan[0] '--audio-stream-index' | Should -Be '0'
+        Get-KoumoriTestArgument $plan[0] '--mapping-profile' | Should -Be (Join-Path $script:projectRoot $script:options.MappingProfile)
+        $plan[0].Arguments | Should -Contain '--use-selected-media'
+        $script:options.AudioStreamIndex = -1
+        { Get-KoumoriWorkflowPlan -ProjectRoot $script:projectRoot -Task AddSample -Options $script:options } | Should -Throw '*AudioStreamIndex*'
+    }
+
+    It 'accepts -Media on the entry script and handles a literal JSON profile as one argument' {
+        $profile = '{"schema_version":1,"name":"双语","rules":[]}'
+        $output = & $script:powerShell -NoProfile -File $script:workflowPath AddSample -Media 'test.m4a' -Ass 'test.ass' -Title 'Title' -AudioStreamIndex 0 -FullyChecked -MappingProfile $profile -UseSelectedMedia -WhatIf
+        $LASTEXITCODE | Should -Be 0
+        $output -join ' ' | Should -Match '--audio-stream-index" "0"'
+        $output -join ' ' | Should -Match '--mapping-profile'
+        $output -join ' ' | Should -Match '--use-selected-media'
     }
 
     It 'requires exactly one explicit checked-coverage choice for AddSample' -TestCases @(

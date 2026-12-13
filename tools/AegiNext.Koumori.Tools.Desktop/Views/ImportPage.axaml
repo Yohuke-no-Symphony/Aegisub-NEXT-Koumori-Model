@@ -1,0 +1,55 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:views="using:AegiNext.Koumori.Tools.Desktop.Views"
+             xmlns:vm="using:AegiNext.Koumori.Tools.Desktop.ViewModels"
+             x:Class="AegiNext.Koumori.Tools.Desktop.Views.ImportPage" x:DataType="vm:ShellViewModel">
+  <ScrollViewer>
+    <StackPanel Spacing="16">
+      <Border Classes="card" IsEnabled="{Binding !IsBusy}">
+        <StackPanel Spacing="14">
+          <Grid ColumnDefinitions="*,Auto">
+            <TextBlock Classes="heading" Text="素材配对" />
+            <Button Grid.Column="1" Classes="link" Command="{Binding ScanCommand}" Content="扫描 ASS 与编辑映射  →" />
+          </Grid>
+          <Grid ColumnDefinitions="88,*,Auto" ColumnSpacing="10">
+            <TextBlock Classes="cell" Text="媒体文件" />
+            <TextBox Grid.Column="1" Text="{Binding MediaPath}" PlaceholderText="选择视频成片或音频文件" />
+            <views:FileButton Grid.Column="2" Tag="media" Content="选择文件" />
+          </Grid>
+          <views:MappingPaths />
+          <Grid ColumnDefinitions="88,*,Auto,123" ColumnSpacing="10">
+            <TextBlock Classes="cell" Text="素材名称" />
+            <TextBox Grid.Column="1" Text="{Binding SampleTitle}" PlaceholderText="素材库中的标题" />
+            <TextBlock Grid.Column="2" Classes="cell" Text="音轨索引" Margin="12,0,0,0" />
+            <TextBox Grid.Column="3" Text="{Binding Track}" PlaceholderText="自动选择" ToolTip.Tip="ffprobe 输出的绝对流索引，从 0 开始。" />
+          </Grid>
+        </StackPanel>
+      </Border>
+      <Border Classes="card" IsEnabled="{Binding !IsBusy}">
+        <StackPanel Spacing="15">
+          <TextBlock Classes="heading" Text="校对与标注" />
+          <Grid ColumnDefinitions="88,*,Auto,*" ColumnSpacing="10">
+            <TextBlock Classes="cell" Text="校对范围" />
+            <ComboBox Grid.Column="1" ItemsSource="{Binding CoverageChoices}" SelectedIndex="{Binding CoverageIndex}" />
+            <TextBlock Grid.Column="2" Classes="cell" Text="素材类型" Margin="12,0,0,0" />
+            <ComboBox Grid.Column="3" ItemsSource="{Binding DomainChoices}" SelectedIndex="{Binding DomainIndex}" ToolTip.Tip="已选映射模板时以模板中的标注为准。" />
+          </Grid>
+          <Grid ColumnDefinitions="88,*,Auto" ColumnSpacing="10" IsVisible="{Binding NeedsRanges}">
+            <TextBlock Classes="cell" Text="区间文件" />
+            <TextBox Grid.Column="1" Text="{Binding RangesPath}" PlaceholderText="起止时间以秒为单位的 JSON 文件" />
+            <views:FileButton Grid.Column="2" Tag="ranges" Content="选择文件" />
+          </Grid>
+          <Border Classes="line" />
+          <StackPanel Spacing="3">
+            <CheckBox IsChecked="{Binding UseSelectedMedia}" Content="已核对时间轴，使用所选媒体替代 ASS 中原有引用" />
+            <CheckBox IsChecked="{Binding ReplaceAss}" Content="允许更新库中同一媒体的字幕、音轨和标注" />
+          </StackPanel>
+        </StackPanel>
+      </Border>
+      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="18">
+        <SelectableTextBlock Text="{Binding ImportLog}" FontSize="13" Foreground="{StaticResource MuteBrush}" TextWrapping="Wrap" />
+        <Button Grid.Column="1" Classes="primary" IsEnabled="{Binding CanStart}" Command="{Binding ImportCommand}" Content="导入素材" />
+      </Grid>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

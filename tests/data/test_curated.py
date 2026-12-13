@@ -60,13 +60,35 @@ def archive(tmp_path, monkeypatch):
                                   "source_provenance_root": "..", "label_policy": "checked_gold", "seed": 1,
                                   "split_ratios": {"train": .8, "validation": .1, "test": .1}}), encoding="utf-8")
 
-    def inventory(root, *_):
+    def inventory(root, cache, workers, streams, excluded):
         return [{"id": stable_id("rec", path.relative_to(root).as_posix()), "media_path": str(path),
                  "relative_path": path.relative_to(root).as_posix(), "project": path.parent.relative_to(root).as_posix(),
                  "duration_seconds": 10.0, "audio_stream_index": 1, "size_bytes": path.stat().st_size, "mtime_ns": 1}
-                for path in root.rglob("*.mp4")]
+                for path in root.rglob("*.mp4") if path not in excluded]
     monkeypatch.setattr(prepare, "inventory_media", inventory)
     return project, config, manifest, items
+
+
+def test_quarantine_omits_media_labels_and_split_members_without_editing_archive(archive):
+    project, config, manifest, items = archive
+    before = manifest.read_bytes()
+    quarantine = project / "data/quarantine.json"
+    held = {"video_sha256": items[0]["video_sha256"], "reason": "wrong cut"}
+    quarantine.write_text(json.dumps({"schema_version": 1, "items": [held]}))
+    output = project / "artifacts/corpora/filtered"
+    summary = prepare.prepare_corpus(config, workspace=output, extract=False, fingerprints=False)
+    assert (summary["recordings"], summary["segments"], summary["source_groups"]) == (3, 6, 3)
+    assert summary["input_identity"]["quarantine_sha256"] == sha256_file(quarantine)
+    assert summary["quarantined"] == [held]
+    assert manifest.read_bytes() == before
+    assert len(load_curated_sources(manifest, project / "data/source", project)) == 4
+    for path in ("inventory/media.json", "inventory/ass.json", "manifests/source_groups.json",
+                 "manifests/recordings.jsonl", "manifests/segments.jsonl"):
+        assert "published/item0" not in (output / "data" / path).read_text()
+    assert not (output / "data/selected/ass" / items[0]["ass_path"]).exists()
+    quarantine.unlink()
+    with pytest.raises(ValueError, match="Quarantine changed"):
+        prepare.prepare_corpus(config, workspace=output, extract=False, fingerprints=False)
 
 
 def test_relative_curated_source_survives_move_cwd_and_separate_output(archive, tmp_path, monkeypatch):

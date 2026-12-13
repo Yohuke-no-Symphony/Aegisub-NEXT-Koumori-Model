@@ -67,8 +67,8 @@ def domain_for_style(style: str) -> str:
     return "singing" if re.search(r"歌词|合唱|歌$", style) else "speech"
 
 
-def recover_events(document: dict, bilingual_tolerance: float = 0.1) -> tuple[list[dict], list[dict]]:
-    """Recover authored lines and retain editorial spacing and real overlaps."""
+def authored_events(document: dict, *, mapped: bool = False) -> tuple[list[dict], list[dict]]:
+    """Recover source records before any role, translation or coincident-span decisions."""
     events = document["events"]
     originals = [event for event in events if event["kind"] == "Comment" and event.get("effect", "").strip() == "karaoke"]
     original_styles = {event.get("style", "") for event in originals}
@@ -79,6 +79,7 @@ def recover_events(document: dict, bilingual_tolerance: float = 0.1) -> tuple[li
             continue
         children = [event for event in events if event["kind"] == "Dialogue"
                     and event.get("style") == original.get("style")
+                    and (not mapped or event.get("name", event.get("actor")) == original.get("name", original.get("actor")))
                     and original["start"] <= event["start"] < original["end"]
                     and event["end"] <= original["end"] + 0.5
                     and len(event["text_plain"]) <= 2 and event["text_plain"]
@@ -102,6 +103,7 @@ def recover_events(document: dict, bilingual_tolerance: float = 0.1) -> tuple[li
                     and event["text_plain"] and re.search(r"\\pos\(", event["text"])
                     and not event.get("effect", "") and event["line"] not in manual_children)
         continues = (run and fragment and event.get("style") == run[-1].get("style")
+                     and (not mapped or event.get("name", event.get("actor")) == run[-1].get("name", run[-1].get("actor")))
                      and event["text_plain"] == run[-1]["text_plain"]
                      and abs(event["start"] - run[-1]["end"]) < 0.011)
         if run and not continues:
@@ -121,7 +123,7 @@ def recover_events(document: dict, bilingual_tolerance: float = 0.1) -> tuple[li
             reason = "empty_text"
         elif re.search(r"\\p[1-9]", event["text"]):
             reason = "drawing"
-        elif re.search(r"staff|注释|标题|片名|字幕组|广告", style, re.IGNORECASE):
+        elif not mapped and re.search(r"staff|注释|标题|片名|字幕组|广告", style, re.IGNORECASE):
             reason = "nonvocal_annotation_style"
         elif event["kind"] == "Comment" and effect != "karaoke" and event["line"] not in manual_lines:
             reason = "template_or_editor_comment"
@@ -142,11 +144,18 @@ def recover_events(document: dict, bilingual_tolerance: float = 0.1) -> tuple[li
         recovered.append({
             "start": event["start"], "end": end, "domain": domain_for_style(style),
             "source": {"ass_path": document["path"], "ass_sha256": document["sha256"], "line": event["line"], "style": style,
-                       "actor": event.get("name", ""), "effect": effect, "kind": provenance_kind,
+                       "actor": event.get("name", event.get("actor", "")),
+                       "effect": event.get("effect", "") if mapped else effect, "kind": provenance_kind,
                        "raw_start": event["start"], "raw_end": end, "text": event["text_plain"],
                        **({"frame_lines": [frame["line"] for frame in frame_run]} if frame_run else {})},
             "aliases": [],
         })
+    return recovered, exclusions
+
+
+def recover_events(document: dict, bilingual_tolerance: float = 0.1) -> tuple[list[dict], list[dict]]:
+    """Recover authored lines and retain editorial spacing and real overlaps."""
+    recovered, exclusions = authored_events(document)
     # A bilingual twin is a source association, never an averaging of its boundaries.
     output: list[dict] = []
     for candidate in recovered:

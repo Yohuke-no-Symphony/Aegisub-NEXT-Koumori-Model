@@ -10,7 +10,7 @@ pwsh ./scripts/koumori.ps1 Train -Version 2026.10.26.1 -WhatIf
 [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'Low')]
 param(
     [Parameter(Position = 0)]
-    [ValidateSet('Setup', 'Status', 'AddSample', 'Analyze', 'Prepare', 'Train', 'Context', 'TrainContext', 'Build', 'Accept', 'Install')]
+    [ValidateSet('Setup', 'Status', 'AddSample', 'ExportSegments', 'Analyze', 'Prepare', 'Train', 'Context', 'TrainContext', 'CheckBaseline', 'Refine', 'Build', 'Accept', 'Install')]
     [string]$Task = 'Status',
     [string]$Version,
     [string]$Config = 'configs/corpus.json',
@@ -23,7 +23,11 @@ param(
     [ValidateRange(1, 10000)][int]$ContextPatience = 8,
     [string]$BaseVersion,
     [string]$EncoderPackage,
-    [string]$Video,
+    [Alias('Media')][string]$Video,
+    [ValidateRange(0, [int]::MaxValue)][Nullable[int]]$AudioStreamIndex,
+    [switch]$UseSelectedMedia,
+    [string]$MappingProfile,
+    [string]$SourceMedia,
     [string]$Ass,
     [string]$Title,
     [ValidateSet('unknown', 'speech', 'singing', 'mixed')][string]$Domain = 'unknown',

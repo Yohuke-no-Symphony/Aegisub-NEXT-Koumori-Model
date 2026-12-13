@@ -153,6 +153,23 @@ def test_ass_revision_requires_explicit_flag_and_archives_previous_bytes_and_man
     assert len(load_curated_sources(case["manifest"], case["source"], case["project"], 1)) == 1
 
 
+def test_adding_a_profile_to_a_registered_pair_preserves_media_headers_and_original_sources(case):
+    invoke(case)
+    before = active(case)["items"][0]
+    archived = case["source"] / before["ass_path"]
+    stamp = archived.stat().st_mtime_ns
+    template = {"schema_version": 1, "name": "live", "rules": [
+        {"style": "Voice", "role": "cast", "domain": "speech", "language": "", "usage": "primary", "group": True}]}
+    pair = {**case, "ass": archived, "video": case["source"] / before["video_path"]}
+    invoke(pair, mapping_profile=template, replace_ass=True)
+    revised = active(case)["items"][0]
+    assert revised["source_ass_documents"] == before["source_ass_documents"]
+    assert revised["source_video"] == before["source_video"]
+    assert revised["ass_sha256"] == before["ass_sha256"]
+    assert archived.stat().st_mtime_ns == stamp
+    assert invoke(pair, mapping_profile=template)["status"] == "unchanged"
+
+
 def test_coverage_or_domain_revision_also_requires_explicit_flag(case):
     invoke(case)
     with pytest.raises(ValueError, match="replace-ass"):

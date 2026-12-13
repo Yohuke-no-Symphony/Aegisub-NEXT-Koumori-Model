@@ -1,6 +1,6 @@
 ---
 name: aeginext-koumori-import
-description: "将视频与人工校对 ASS 添加或按授权修订到 AegiNext Koumori 样本库。用于自然语言请求导入样本、登记已校片段或替换现有样本的校稿，调用项目 AddSample 工作流并保留来源与校对覆盖；不负责模型训练。"
+description: "将视频、成片或独立音频与人工校对 ASS 添加或按授权修订到 AegiNext Koumori 样本库。用于自然语言请求导入样本、登记已校片段或替换现有样本的校稿，调用项目 AddSample 工作流并保留来源与校对覆盖；不负责模型训练。"
 ---
 
 # AegiNext Koumori 样本导入
@@ -11,9 +11,17 @@ description: "将视频与人工校对 ASS 添加或按授权修订到 AegiNext 
 
 - 从用户指定目录、当前工作目录及其父级定位训练项目，同时确认存在 `scripts/koumori.ps1`、`scripts/Koumori.Workflow.psm1`、`configs/corpus.json`。已安装 Skill 的目录不是训练项目根目录；不要硬编码任何成员的机器路径。
 - 读取上述脚本的 `AddSample` 分支；行为细节以项目当前 `src/koumori/data/register.py` 为准。源目录和清单由配置决定，不在 Skill 内假设固定的 `source_root`。
-- 接受现有 `.mp4`、`.mkv`、`.mov`、`.m4v` 视频与 `.ass` 字幕，扩展名大小写不敏感。优先使用用户明确给出的文件；一个文件可以唯一匹配到同目录同名伙伴时，自动发现。多份候选有歧义时列出冲突，不擅自选“最新版”或改名原件来强行匹配。
-- 标题优先采用用户提供的名称，否则从视频文件名或可识别的标题目录推导。自动推导时去掉扩展名，整理为 Windows/macOS 可用的目录名；用户提供的标题、最终便携性、碰撞和既有样本标题由后端校验，不为可推断标题单独追问。
-- `domain` 默认 `unknown`，不必询问。仅按用户明确声明选 `speech`、`singing` 或 `mixed`；`speech`/`singing` 会统一覆盖区间类型，`mixed`/`unknown` 保留 ASS 样式的区间判定。不要仅凭文件名推断类型。
+- 接受现有 `.mp4`、`.mkv`、`.mov`、`.m4v` 视频或 `.m4a`、`.mp3`、`.wav`、`.flac` 音频，搭配 `.ass` 字幕，扩展名大小写不敏感。优先使用用户明确给出的文件；一个文件可以唯一匹配到同目录同名伙伴时，自动发现。多份候选有歧义时列出冲突，不擅自选“最新版”或改名原件来强行匹配。
+- 标题优先采用用户提供的名称，否则从媒体文件名或可识别的标题目录推导。自动推导时去掉扩展名，整理为 Windows/macOS 可用的目录名；用户提供的标题、最终便携性、碰撞和既有样本标题由后端校验，不为可推断标题单独追问。
+- 无映射模板时，`domain` 默认 `unknown`，不必询问。仅按用户明确声明选 `speech`、`singing` 或 `mixed`；`speech`/`singing` 会统一覆盖区间类型，`mixed`/`unknown` 保留 ASS 样式的区间判定。不要仅凭文件名推断类型。
+
+## 媒体和模板
+
+- 登记使用 `-Media` 或兼容参数 `-Video`。指定媒体中的音轨时，传 `-AudioStreamIndex` 和 ffprobe 的绝对流编号。新素材省略时使用第一条音轨。ASS 仍引用旧素材时，只有用户明确指定替代媒体且时间轴对应，才使用 `-UseSelectedMedia`。文件名相似、时长接近均不能证明剪辑一致。
+- 先用 `pwsh ./tools.ps1 -Target Cli -ToolArgs profiles --ass <ASS路径>` 查看本机 `data/mappings/`、工程 `configs/mappings/` 和登记快照的选择证据。明确指定的模板优先，其次是同一 ASS 已验证的登记快照。模板弱匹配或得分并列时先核对规则，不要擅自选第一个。
+- 用 `pwsh ./tools.ps1 -Target Cli -ToolArgs preview --ass <ASS路径>` 只读检查样式、角色名、特效组合与待配对译文。若用户另有明确选择，预览和登记分别传入同一模板的 `--mapping-profile` 与 `-MappingProfile`。已有登记不会因新增本地模板自动改写。
+- 项目的 `data/quarantine.json` 按完整媒体哈希隔离错配样本，登记保留。尊重已有隔离和 `data/training-sources.json` 的同源划分约束。不得用重新编码或改名规避隔离。登记、预览及基准检查均不启动训练。
+- 映射优先于全片类型，登记会冻结模板副本。未映射、冲突、待复核或译文关联失败的区间会从监督范围排除。反馈待复核数量。修订已有登记时使用新模板文件，保留原始快照。分段导出目录不作为二次导入来源。
 
 ## 必须明确校对覆盖
 
@@ -37,7 +45,7 @@ description: "将视频与人工校对 ASS 添加或按授权修订到 AegiNext 
 
 ```text
 [pwsh, -NoProfile, -NonInteractive, -File, <项目根>/scripts/koumori.ps1,
- AddSample, -Video, <视频绝对路径>, -Ass, <ASS绝对路径>,
+ AddSample, -Video, <媒体绝对路径>, -Ass, <ASS绝对路径>,
  -Title, <标题>, -Domain, unknown, -FullyChecked]
 ```
 
@@ -45,14 +53,14 @@ description: "将视频与人工校对 ASS 添加或按授权修订到 AegiNext 
 
 使用工具的参数数组或 `ProcessStartInfo.ArgumentList` 等字面调用；若工具只接受 shell 文本，将输入作为项目内 JSON 数据交给固定的 argv 启动器读取。不要把路径、标题或 `$()` 等输入拼入 shell 表达式，不使用 `Invoke-Expression`。保留中文、空格、引号和美元符号。
 
-只有用户已明确授权替换这个视频现有的 ASS、校对覆盖或 domain，才加 `-ReplaceAss`。普通“添加样本”的授权不包含修订；遇到已登记内容冲突时说明原因，不能自动重试加此开关。已有视频保留原标题目录。
+只有用户已明确授权修订这份媒体现有的 ASS、校对覆盖、音轨、映射或 domain，才加 `-ReplaceAss`。普通“添加样本”的授权不包含修订；遇到已登记内容冲突时说明原因，不能自动重试加此开关。已登记媒体保留原标题目录。
 
 执行时流式读取 stdout 和 stderr，并将日志仅保存到项目 `artifacts/sample-import/logs/`，文件名保持唯一。辅助 JSON、日志和中间文件都留在项目内。长视频允许持续运行，不因一般时长阈值擅自终止。
 
 ## 保持的数据语义
 
-- 输入视频和输入 ASS 不修改、不移动、不重命名。视频按内容 SHA256 生成 `nano_<前12位哈希>` 稳定短名，项目内视频和 ASS 同目录同名；ID、配对证据和碰撞由后端管理。
-- 项目内 ASS 副本由后端更新媒体头引用指向同名视频；原 ASS 会归档留痕。原 `Dialogue:`/`Comment:` 事件行、顺序、时间和内容保持，不去重、不平移、不裁切、不重新卡轴。
+- 输入媒体和输入 ASS 不修改、不移动、不重命名。媒体按内容 SHA256 生成 `nano_<前12位哈希>` 稳定短名，项目内媒体和 ASS 同目录同名；ID、配对证据和碰撞由后端管理。
+- 项目内 ASS 副本由后端更新媒体头引用指向同名媒体；原 ASS 会归档留痕。原 `Dialogue:`/`Comment:` 事件行、顺序、时间和内容保持，不去重、不平移、不裁切、不重新卡轴。
 - 修订由后端保存旧 ASS、旧条目及旧清单到来源记录，保留人工校对和配对证据。不手改活动清单、历史数据集、模型或训练产物。
 - 不自动触发 prepare、训练、模型安装、清理或 Git 提交。导入成功不表示已有 prepared 数据或模型已经更新。
 

@@ -97,6 +97,25 @@ def test_extension_draws_only_replace_dialogue_and_preserve_randomized_non_speec
     assert np.array_equal(extended, paired_sampling(**kwargs, extended=True)[1])
 
 
+def test_extension_can_sample_new_singing_without_swapping_domain_or_inventing_unknown_audio():
+    from types import SimpleNamespace
+
+    from koumori.ml.generation_training import paired_sampling
+
+    dataset = SimpleNamespace(
+        recordings=[{"id": k, "source_group_id": k} for k in ("existing", "live")],
+        windows=[(j, k) for j in (0, 1) for k in range(4)],
+        weights=[1.] * 8, domains=["speech", "singing", "mixed", "unknown"] * 2)
+    kwargs = {"training": dataset, "base_ids": ["existing"], "scores": np.ones(8),
+              "seed": 17, "epochs": 4, "budget": 500}
+    _, base = paired_sampling(**kwargs, extended=False)
+    weights, extended = paired_sampling(**kwargs, extended=True)
+    assert np.array_equal(base, extended % 4)
+    assert all((extended == index).any() for index in (4, 5, 6))
+    assert weights[7] == 0 and not (extended == 7).any()
+    assert np.isclose(weights.sum(), 1)
+
+
 def test_boundary_shoulders_cannot_enable_unknown_frames():
     from koumori.ml.data import make_targets
     from koumori.ml.generation_inputs import restrict_supervision

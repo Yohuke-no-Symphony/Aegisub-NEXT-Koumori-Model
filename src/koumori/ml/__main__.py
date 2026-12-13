@@ -6,6 +6,8 @@ from pathlib import Path
 
 import torch
 
+from ..data.quarantine import Quarantine, check_prepared, managed_project
+from ..data.splits import training_sources, verify_training_sources
 from .contextual_calibration import calibrate_contextual_run
 from .contextual_training import train_contextual
 from .data import load_corpus, prepare_features
@@ -181,15 +183,27 @@ def main() -> None:
     pipeline.add_argument("--batch-size", type=int, default=8)
     pipeline.add_argument("--loss-objective", choices=LOSS_OBJECTIVES, default=LOSS_OBJECTIVE)
     args = parser.parse_args()
+    if (hasattr(args, "prepared") and args.prepared.is_dir()
+            and args.command not in ("audit-splits", "parity-generation-snap")):
+        check_prepared(args.prepared)
     torch.set_num_threads(4)
     if hasattr(args, "execute_generation"):
         result = args.execute_generation(args)
     elif args.command == "fixture":
         result = create_fixture(args.output)
     elif args.command == "prepare":
+        project = managed_project(args.output, managed_project(args.root, args.root))
+        quarantine = Quarantine.read(project)
+        summary = args.root / "artifacts/reports/corpus_summary.json"
+        quarantine.check_identity(json.loads(summary.read_bytes()) if summary.exists() else {})
+        if (args.output / "corpus.json").exists():
+            check_prepared(args.output, project)
         recordings = load_corpus(args.root, args.recordings, args.segments)
+        quarantine.check_recordings(recordings)
+        verify_training_sources(recordings, training_sources(project))
         frontend = prepare_features(recordings, make_frontend(), args.output / "features")
-        save_json(args.output / "corpus.json", {"schema_version": 1, "recordings": recordings})
+        quarantine.check_current()
+        save_json(args.output / "corpus.json", {"schema_version": 1, "recordings": recordings, **quarantine.metadata()})
         save_json(args.output / "frontend.json", frontend)
         result = {"recordings": len(recordings), "slots": max(3, max(item["capacity"] for item in recordings))}
     elif args.command == "overfit":

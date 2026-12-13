@@ -38,6 +38,13 @@ def test_real_powershell_sample_prepare_and_training_commands_connect(tmp_path):
                        "Dialogue: 0,0:00:00.30,0:00:01.20,Speech,,0,0,0,,测试句\n", encoding="utf-8")
         samples.append({"Video": str(video), "Ass": str(ass), "Title": f"片段 {index}",
                         "Domain": "speech", "FullyChecked": True})
+    profile = incoming / "发言模板.json"
+    profile.write_text(json.dumps({"schema_version": 1, "name": "对白", "rules": [
+        {"style": "Speech", "effect": "", "role": "甲", "usage": "primary", "group": False,
+         "language": "zh", "domain": "speech"}]}), encoding="utf-8")
+    samples[0].update(MappingProfile=str(profile), Domain="singing", AudioStreamIndex=1, UseSelectedMedia=True)
+    with Path(samples[0]["Ass"]).open("a", encoding="utf-8") as stream:
+        stream.write("Dialogue: 0,0:00:01.20,0:00:01.50,Speech,,0,0,0,other,待复核\n")
     definition = tmp_path / "commands.json"
     definition.write_text(json.dumps({"ProjectRoot": str(project), "Repository": str(repository), "Samples": samples}),
                           encoding="utf-8")
@@ -69,6 +76,9 @@ Invoke-ActualPlan 'Train' $options
     assert len(manifest["items"]) == 6
     corpus = json.loads((project / "artifacts/prepared/smoke/corpus.json").read_text())
     assert {record["split"] for record in corpus["recordings"]} == {"train", "validation", "test"}
+    mapped = next(record for record in corpus["recordings"] if record.get("mapping_profile_name") == "对白")
+    assert mapped["pending_events"] == 1 and mapped["unknown_ranges"] == [{"start": 1.2, "end": 1.5}]
+    assert [(event["domain"], event["role"]) for event in mapped["segments"]] == [("speech", "甲")]
     training = json.loads((project / "artifacts/runs/smoke/configuration.json").read_text())
     assert training["seeds"] == [17] and training["max_epochs"] == 1
     candidate = json.loads((project / "artifacts/runs/smoke/package/manifest.json").read_text())

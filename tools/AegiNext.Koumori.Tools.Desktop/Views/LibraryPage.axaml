@@ -1,0 +1,47 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:views="using:AegiNext.Koumori.Tools.Desktop.Views"
+             xmlns:vm="using:AegiNext.Koumori.Tools.Desktop.ViewModels"
+             x:Class="AegiNext.Koumori.Tools.Desktop.Views.LibraryPage" x:DataType="vm:ShellViewModel">
+  <Grid RowDefinitions="Auto,*,Auto" RowSpacing="16">
+    <views:FilterBar />
+    <Border Grid.Row="1" Classes="card" Padding="13">
+      <Grid RowDefinitions="Auto,Auto,*" RowSpacing="8">
+        <Grid Margin="10,4" ColumnDefinitions="*,80,80,95,78,70">
+          <TextBlock Grid.Column="0" Classes="subtle" Text="素材名称" />
+          <TextBlock Grid.Column="1" Classes="subtle" Text="格式" />
+          <TextBlock Grid.Column="2" Classes="subtle" Text="时长" />
+          <TextBlock Grid.Column="3" Classes="subtle" Text="校对范围" />
+          <TextBlock Grid.Column="4" Classes="subtle" Text="已校条数" />
+          <TextBlock Grid.Column="5" Classes="subtle" Text="待复核" />
+        </Grid>
+        <Border Grid.Row="1" Classes="line" />
+        <ListBox Grid.Row="2" ItemsSource="{Binding Samples}" SelectedItem="{Binding SelectedSample}">
+          <ListBox.ItemTemplate>
+            <DataTemplate x:DataType="vm:SampleItem">
+              <Grid ColumnDefinitions="*,80,80,95,78,70">
+                <TextBlock Grid.Column="0" Classes="cell" Text="{Binding Source.Title}" Margin="0,0,12,0" ToolTip.Tip="{Binding Source.MediaPath}" />
+                <TextBlock Grid.Column="1" Classes="cell" Text="{Binding Format}" />
+                <TextBlock Grid.Column="2" Classes="cell" Text="{Binding Duration}" />
+                <TextBlock Grid.Column="3" Classes="cell" Text="{Binding Coverage}" ToolTip.Tip="{Binding Source.QuarantineReason}" />
+                <TextBlock Grid.Column="4" Classes="cell" Text="{Binding Source.Events}" />
+                <TextBlock Grid.Column="5" Classes="cell" Text="{Binding Source.PendingEvents}" />
+              </Grid>
+            </DataTemplate>
+          </ListBox.ItemTemplate>
+        </ListBox>
+        <TextBlock Grid.Row="2" Classes="subtle" Text="没有符合条件的素材" HorizontalAlignment="Center" IsVisible="{Binding !Samples.Count}" />
+      </Grid>
+    </Border>
+    <Grid Grid.Row="2" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="15">
+      <StackPanel VerticalAlignment="Center" Spacing="5">
+        <TextBlock Classes="cell" Text="{Binding SelectedSample.Source.MediaPath}" ToolTip.Tip="{Binding SelectedSample.Source.MediaPath}" />
+        <TextBlock Classes="subtle cell" Text="{Binding SelectedSample.Source.AssPath}" ToolTip.Tip="{Binding SelectedSample.Source.AssPath}" />
+      </StackPanel>
+      <Panel Grid.Column="1" IsEnabled="{Binding CanStart}">
+        <Button Content="导出所选分段" Command="{Binding ExportSampleCommand}" IsEnabled="{Binding SelectedSample.CanExport, FallbackValue=False}" />
+      </Panel>
+      <Button Grid.Column="2" Command="{Binding ReviewSampleCommand}" Content="载入所选素材" IsEnabled="{Binding SelectedSample, Converter={x:Static ObjectConverters.IsNotNull}}" />
+    </Grid>
+  </Grid>
+</UserControl>

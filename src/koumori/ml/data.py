@@ -41,6 +41,18 @@ def assign_slots(segments: list[dict]) -> tuple[list[dict], int]:
     return assigned, capacity
 
 
+def restrict_supervision(target: np.ndarray, mask: np.ndarray, ranges: list[dict], begin: int):
+    """Keep the exact checked closing edge, without extending its Gaussian into unknown audio."""
+    times = (begin + np.arange(mask.shape[-1])) * .01
+    known, closing = np.zeros_like(times, dtype=bool), np.zeros_like(times, dtype=bool)
+    for region in ranges:
+        known |= (times >= region["start"] - 1e-9) & (times < region["end"] - 1e-9)
+        closing |= np.abs(times - region["end"]) <= 1e-9
+    mask[:, :, ~known] = 0
+    closed = closing & ~known
+    mask[:, 2, closed] = target[:, 2, closed] == 1
+
+
 def make_targets(segments: list[dict], known_ranges: list[dict], center_start: int,
                  total_frames: int, slots: int) -> tuple[np.ndarray, np.ndarray]:
     frames = center_start + np.arange(1024)
@@ -48,12 +60,14 @@ def make_targets(segments: list[dict], known_ranges: list[dict], center_start: i
     target = np.zeros((slots, 3, 1024), dtype=np.float32)
     mask = np.zeros_like(target)
     valid_media = frames < total_frames
+    mapped = False
     for region in known_ranges:
         known = (times >= region["start"]) & (times < region["end"]) & valid_media
         mask[:, :, known] = 1
     for segment in segments:
         if segment["end"] < times[0] - 0.04 or segment["start"] > times[-1] + 0.04:
             continue
+        mapped |= segment.get("usage") == "primary"
         slot = segment["slot"]
         if slot >= slots:
             raise ValueError("Output capacity cannot represent the trusted training labels.")
@@ -66,6 +80,8 @@ def make_targets(segments: list[dict], known_ranges: list[dict], center_start: i
             soft = np.exp(-0.5 * ((times - segment[name]) / 0.01) ** 2).astype(np.float32)
             target[slot, channel, support] = np.maximum(target[slot, channel, support], soft[support])
             mask[slot, channel, support] = 1
+    if mapped:
+        restrict_supervision(target, mask, known_ranges, center_start)
     return target, mask
 
 

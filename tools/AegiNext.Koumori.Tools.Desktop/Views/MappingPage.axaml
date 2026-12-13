@@ -1,0 +1,114 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:views="using:AegiNext.Koumori.Tools.Desktop.Views"
+             xmlns:vm="using:AegiNext.Koumori.Tools.Desktop.ViewModels"
+             xmlns:core="clr-namespace:AegiNext.Koumori.Tools.Core;assembly=AegiNext.Koumori.Tools.Core"
+             x:Class="AegiNext.Koumori.Tools.Desktop.Views.MappingPage" x:DataType="vm:ShellViewModel">
+  <UserControl.Resources>
+    <views:MappingLabelConverter x:Key="MappingLabel" />
+    <DataTemplate x:Key="ChoiceLabel" x:DataType="x:String">
+      <TextBlock Text="{Binding ., Converter={StaticResource MappingLabel}}" />
+    </DataTemplate>
+  </UserControl.Resources>
+  <Grid RowDefinitions="Auto,*,Auto" RowSpacing="14">
+    <Border Classes="card" Padding="18">
+      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="14" IsEnabled="{Binding !IsBusy}">
+        <views:MappingPaths />
+        <Button Grid.Column="1" Command="{Binding ScanCommand}" Content="加载并扫描" VerticalAlignment="Stretch" />
+      </Grid>
+    </Border>
+    <Grid Grid.Row="1" IsEnabled="{Binding !IsBusy}" ColumnDefinitions="1.1*,*" ColumnSpacing="14">
+      <Border Classes="card" Padding="14">
+        <Grid RowDefinitions="Auto,1.35*,Auto,*" RowSpacing="7">
+          <TextBlock Classes="subtle" Text="{Binding PreviewSummary}" Margin="6,2" />
+          <ListBox Grid.Row="1" ItemsSource="{Binding Preview}" SelectedItem="{Binding SelectedPreview}">
+            <ListBox.ItemTemplate>
+              <DataTemplate x:DataType="core:MappingPreviewRow">
+                <StackPanel Spacing="5">
+                  <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="12">
+                    <TextBlock Classes="cell" Text="{Binding Style}" />
+                    <TextBlock Grid.Column="1" Text="{Binding Count, StringFormat='{}{0} 行'}" />
+                    <TextBlock Grid.Column="2" Classes="subtle" Text="{Binding Status, Converter={StaticResource MappingLabel}}" />
+                  </Grid>
+                  <TextBlock Classes="subtle" IsVisible="{Binding UnpairedTranslations}"
+                             Text="{Binding UnpairedTranslations, StringFormat='{}{0} 行译文待配对'}" />
+                  <Grid ColumnDefinitions="*,*" ColumnSpacing="7">
+                    <TextBlock Classes="subtle cell" Text="{Binding Actor, StringFormat='角色名  {0}'}" />
+                    <TextBlock Classes="subtle cell" Grid.Column="1" Text="{Binding Effect, StringFormat='特效  {0}'}" />
+                  </Grid>
+                  <TextBlock Classes="subtle cell" Text="{Binding Example}" ToolTip.Tip="{Binding Example}" />
+                </StackPanel>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+          <Grid Grid.Row="2" ColumnDefinitions="*,Auto">
+            <TextBlock Classes="subtle" Text="{Binding Rules.Count, StringFormat='模板规则  ·  {0} 条'}" Margin="6,0" />
+            <Button Grid.Column="1" Classes="link" Command="{Binding RemoveRuleCommand}" Content="移除所选规则" />
+          </Grid>
+          <ListBox Grid.Row="3" ItemsSource="{Binding Rules}" SelectedItem="{Binding SelectedRule}">
+            <ListBox.ItemTemplate>
+              <DataTemplate x:DataType="core:MappingRule">
+                <Grid ColumnDefinitions="*,*,Auto" ColumnSpacing="9">
+                  <TextBlock Classes="cell" Text="{Binding Style}" />
+                  <TextBlock Grid.Column="1" Classes="cell" Text="{Binding Role}" />
+                  <TextBlock Grid.Column="2" Classes="subtle" Text="{Binding Usage, Converter={StaticResource MappingLabel}}" />
+                </Grid>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+        </Grid>
+      </Border>
+      <Border Grid.Column="1" Classes="card" Padding="18">
+        <ScrollViewer>
+          <StackPanel Spacing="12">
+            <TextBlock Classes="heading" Text="编辑规则" />
+            <TextBlock Classes="subtle" Text="* 匹配任意值，留空只匹配空字段。" />
+            <Grid ColumnDefinitions="*,*" ColumnSpacing="12">
+              <StackPanel Grid.Column="0" Spacing="6">
+                <TextBlock Classes="subtle" Text="样式" />
+                <TextBox Text="{Binding StyleName}" />
+              </StackPanel>
+              <StackPanel Grid.Column="1" Spacing="6">
+                <TextBlock Classes="subtle" Text="角色名字段" />
+                <TextBox Text="{Binding Actor}" />
+              </StackPanel>
+            </Grid>
+            <Grid ColumnDefinitions="*,*" ColumnSpacing="12">
+              <StackPanel Grid.Column="0" Spacing="6">
+                <TextBlock Classes="subtle" Text="特效字段" />
+                <TextBox Text="{Binding Effect}" />
+              </StackPanel>
+              <StackPanel Grid.Column="1" Spacing="6">
+                <TextBlock Classes="subtle" Text="训练角色" />
+                <TextBox Text="{Binding Role}" />
+              </StackPanel>
+            </Grid>
+            <Grid ColumnDefinitions="*,*" ColumnSpacing="12">
+              <StackPanel Grid.Column="0" Spacing="6">
+                <TextBlock Classes="subtle" Text="人声类型" />
+                <ComboBox ItemTemplate="{StaticResource ChoiceLabel}" ItemsSource="{Binding Domains}" SelectedItem="{Binding RuleDomain}" />
+              </StackPanel>
+              <StackPanel Grid.Column="1" Spacing="6">
+                <TextBlock Classes="subtle" Text="标签用途" />
+                <ComboBox ItemTemplate="{StaticResource ChoiceLabel}" ItemsSource="{Binding Usages}" SelectedItem="{Binding Usage}" />
+              </StackPanel>
+            </Grid>
+            <Grid ColumnDefinitions="*,*" ColumnSpacing="12">
+              <TextBox Text="{Binding Language}" PlaceholderText="语言，如 zh" />
+              <CheckBox Grid.Column="1" Content="多人 / 合唱" IsChecked="{Binding Group}" />
+            </Grid>
+            <Button Command="{Binding ApplyRuleCommand}" Content="写入草稿" HorizontalAlignment="Stretch" />
+          </StackPanel>
+        </ScrollViewer>
+      </Border>
+    </Grid>
+    <Grid Grid.Row="2" IsEnabled="{Binding !IsBusy}" ColumnDefinitions="Auto,*,Auto,Auto,Auto,Auto" ColumnSpacing="12">
+      <TextBlock Classes="cell" Text="模板名称" />
+      <TextBox Grid.Column="1" Text="{Binding ProfileName}" />
+      <Button Grid.Column="2" Command="{Binding ClearRulesCommand}" Content="清空草稿" />
+      <Button Grid.Column="3" Command="{Binding NavigateCommand}" CommandParameter="import" Content="返回导入" />
+      <views:FileButton Grid.Column="4" Tag="save" Content="另存为" IsEnabled="{Binding CanStart}" />
+      <Button Grid.Column="5" Classes="primary" Command="{Binding SaveLocalCommand}" Content="保存到本机" IsEnabled="{Binding CanStart}" />
+    </Grid>
+  </Grid>
+</UserControl>

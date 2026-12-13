@@ -1,0 +1,23 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:views="using:AegiNext.Koumori.Tools.Desktop.Views"
+             xmlns:vm="using:AegiNext.Koumori.Tools.Desktop.ViewModels"
+             x:Class="AegiNext.Koumori.Tools.Desktop.Views.MappingPaths" x:DataType="vm:ShellViewModel">
+  <Grid ColumnDefinitions="88,*,Auto" RowDefinitions="Auto,Auto" RowSpacing="10" ColumnSpacing="10">
+    <TextBlock Classes="cell" Text="已校字幕" />
+    <TextBox Grid.Row="0" Grid.Column="1" Text="{Binding AssPath}" PlaceholderText="ASS 字幕文件" />
+    <views:FileButton Grid.Row="0" Grid.Column="2" Tag="ass" Content="选择文件" />
+    <TextBlock Grid.Row="1" Grid.Column="0" Classes="cell" Text="映射模板" />
+    <ComboBox Grid.Row="1" Grid.Column="1" ItemsSource="{Binding Templates}" SelectedItem="{Binding Template}"
+              ToolTip.Tip="{Binding Template.Detail}" IsEnabled="{Binding !RulesChanged}" PlaceholderText="自动选择">
+      <ComboBox.ItemTemplate>
+        <DataTemplate x:DataType="vm:MappingChoice">
+          <TextBlock Classes="cell" Text="{Binding Label}" ToolTip.Tip="{Binding Detail}" />
+        </DataTemplate>
+      </ComboBox.ItemTemplate>
+    </ComboBox>
+    <views:FileButton Grid.Row="1" Grid.Column="2" Tag="profile" Content="外部模板" IsEnabled="{Binding !RulesChanged}" />
+    <ProgressBar Grid.Row="1" Grid.Column="1" Height="2" VerticalAlignment="Bottom"
+                 IsIndeterminate="True" IsVisible="{Binding LookingUpTemplate}" />
+  </Grid>
+</UserControl>

@@ -11,10 +11,18 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from .ass import read_ass, recover_events
-from .curated import attach_merge_provenance, load_curated_sources, resolve_config_path, validate_curated_media
-from .media import extract_audio, inventory_media, sha256_file, stable_id
+from .curated import (
+    curated_audio_streams,
+    curated_events,
+    load_curated_sources,
+    resolve_config_path,
+    validate_curated_media,
+)
+from .mapping import voice_key
+from .media import extract_audio, fingerprint_inventory_signature, inventory_media, sha256_file, stable_id
 from .pairing import declared_range, pair_document, select_gold_documents
-from .splits import merge_ranges, source_groups, split_groups
+from .quarantine import Quarantine
+from .splits import merge_ranges, source_groups, split_groups, training_sources
 
 
 def write_json(path: Path, value) -> None:
@@ -36,7 +44,8 @@ def write_jsonl(path: Path, values: list[dict]) -> None:
 def prepare_corpus(config_path: str | Path = "configs/corpus.json", *, workspace: str | Path | None = None,
                    extract: bool = True, fingerprints: bool = True) -> dict:
     config_path = Path(config_path).resolve()
-    config = json.loads(config_path.read_text(encoding="utf-8"))
+    config_bytes = config_path.read_bytes()
+    config = json.loads(config_bytes)
     workspace = Path(workspace).resolve() if workspace else config_path.parent.parent
     source_root = resolve_config_path(config_path, config["source_root"])
     if not source_root.is_dir():
@@ -49,11 +58,25 @@ def prepare_corpus(config_path: str | Path = "configs/corpus.json", *, workspace
         raise ValueError("Read-only source corpus must not overlap generated output directories")
     workers = int(config.get("workers", 4))
     manifest_path = resolve_config_path(config_path, config["source_manifest"]) if config.get("source_manifest") else None
+    manifest_hash = sha256_file(manifest_path) if manifest_path else None
+    quarantine = Quarantine.read(config_path.parent.parent)
+    train_only = training_sources(config_path.parent.parent)
+    summary_path = workspace / "artifacts/reports/corpus_summary.json"
+    if summary_path.exists():
+        quarantine.check_identity(json.loads(summary_path.read_bytes()))
+    if quarantine.items and not manifest_path:
+        raise ValueError("Quarantine requires a registered source_manifest with full video SHA256 identities")
     curated = load_curated_sources(
         manifest_path, source_root, resolve_config_path(config_path, config.get("source_provenance_root", "..")),
-        workers) if manifest_path else None
+        workers, project_root=config_path.parent.parent) if manifest_path else None
+    excluded = set()
+    if curated is not None:
+        curated, excluded = quarantine.select(curated)
+        if not curated:
+            raise ValueError("All registered media are quarantined; no recordings left for preparation.")
     ass_paths = sorted(curated) if curated is not None else sorted(source_root.rglob("*.ass"))
-    media = inventory_media(source_root, workspace / "data/inventory/media.json", workers)
+    media = inventory_media(source_root, workspace / "data/inventory/media.json", workers,
+                            curated_audio_streams(curated) if curated is not None else None, excluded)
     media_lookup = {Path(item["media_path"]): item for item in media}
     if curated is not None:
         if set(media_lookup) != {entry["media_path"] for entry in curated.values()}:
@@ -70,7 +93,7 @@ def prepare_corpus(config_path: str | Path = "configs/corpus.json", *, workspace
         selected, superseded = select_gold_documents(ass_paths, source_root)
     print(f"inventory: {len(ass_paths)} ASS; {len(media)} media; {len(selected)} selected checked sources", flush=True)
     recordings: dict[str, dict] = {}
-    per_recording: dict[str, dict[tuple[float, float], dict]] = defaultdict(dict)
+    per_recording: dict[str, dict[tuple[float, float, tuple[str, str] | None], dict]] = defaultdict(dict)
     document_inventory, pairing_evidence, issues, excluded_events = [], [], [], []
     selected_copies = []
     for path in ass_paths:
@@ -89,33 +112,31 @@ def prepare_corpus(config_path: str | Path = "configs/corpus.json", *, workspace
             shutil.copyfile(path, local_copy)
         selected_copies.append({"source_path": str(path), "selected_path": local_copy.relative_to(workspace).as_posix(),
                                 "sha256": document["sha256"], "label_quality": "checked_gold"})
-        events, exclusions = recover_events(document, config.get("bilingual_tolerance_seconds", 0.1))
-        excluded_events.extend({"ass_path": str(path), **exclusion} for exclusion in exclusions)
+        tolerance = config.get("bilingual_tolerance_seconds", .1)
         if entry is not None:
-            attach_merge_provenance(entry, document, events)
+            events, outside_coverage, exclusions = curated_events(entry, document, tolerance)
             recording = media_lookup[entry["media_path"]]
             evidence = {"ass_path": path.relative_to(source_root).as_posix(),
                         "media_path": entry["media_path"].relative_to(source_root).as_posix(),
                         "method": "same_name_pair_verified_by_content", "source_manifest": str(manifest_path),
                         "original_pairing_method": entry["item"].get("pairing_method")}
-            retained = []
-            for event in events:
-                if any(interval["start"] <= event["start"] and event["end"] <= interval["end"]
-                       for interval in entry["item"]["known_ranges"]):
-                    retained.append(event)
-                else:
-                    excluded_events.append({"ass_path": str(path), "reason": "outside_curated_known_range",
-                                            "start": event["start"], "end": event["end"], "source": event["source"]})
-            events = retained
+            for event in outside_coverage:
+                excluded_events.append({"ass_path": str(path), "reason": "outside_curated_known_range",
+                                        "start": event["start"], "end": event["end"], "source": event["source"]})
             domain = entry["item"].get("domain")
-            if domain in ("speech", "singing"):
-                for event in events:
-                    event["domain"] = domain
+            if "mapping_profile" in entry:
+                evidence.update(audio_stream_index=recording["audio_stream_index"],
+                                mapping_profile_sha256=entry["item"]["mapping_profile_sha256"])
+                if entry["item"]["pending_events"]:
+                    issues.append({"ass_path": str(path), "reason": "mapping_pending", "status": "review_required",
+                                   "pending_events": entry["item"]["pending_events"]})
             elif domain == "mixed" and not any(event["domain"] == "singing" for event in events):
                 issues.append({"ass_path": str(path), "reason": "mixed_domain_without_style_derived_singing",
                                "status": "review_required"})
         else:
+            events, exclusions = recover_events(document, tolerance)
             recording, evidence = pair_document(document, media, source_root, config.get("pairing_overrides", {}))
+        excluded_events.extend({"ass_path": str(path), **exclusion} for exclusion in exclusions)
         pairing_evidence.append(evidence)
         if recording is None:
             issues.append(evidence)
@@ -134,7 +155,8 @@ def prepare_corpus(config_path: str | Path = "configs/corpus.json", *, workspace
             available_end = outside[0]["start"]
             events = [event for event in events if event["end"] <= available_end]
         if not events:
-            issues.append({"ass_path": str(path), "reason": "no_original_events_after_structural_cleanup"})
+            reason = "no_supervised_mapping" if entry and "mapping_profile" in entry else "no_original_events_after_structural_cleanup"
+            issues.append({"ass_path": str(path), "reason": reason})
             continue
         identifier = recording["id"]
         if identifier not in recordings:
@@ -149,6 +171,10 @@ def prepare_corpus(config_path: str | Path = "configs/corpus.json", *, workspace
             target["source_ass_documents"] = entry["item"]["source_ass_documents"]
             target["source_manifest"] = str(manifest_path)
             target["content_review_status"] = entry["item"].get("content_review_status", "not_performed")
+            if "mapping_profile" in entry:
+                for field in ("mapping_profile_sha256", "mapping_profile_path", "mapping_profile_name",
+                              "declared_ranges", "pending_events", "mapping_tolerance_seconds"):
+                    target[field] = entry["item"][field]
             if entry["provenance_path"] is not None:
                 provenance_copy = workspace / "data/selected/provenance" / f"{identifier}.json"
                 write_json(provenance_copy, entry["provenance"])
@@ -163,13 +189,15 @@ def prepare_corpus(config_path: str | Path = "configs/corpus.json", *, workspace
         profile_id = "checked-editorial-v1"
         target["profiles"] = [profile_id]
         for event in events:
-            key = (event["start"], event["end"])
+            voice = voice_key(event)
+            key = (event["start"], event["end"], voice)
             existing = per_recording[identifier].get(key)
             if existing is not None:
                 existing["aliases"].append({**event["source"], "association": "duplicate_checked_source"})
                 existing["aliases"].extend(event["aliases"])
                 continue
-            event.update(id=stable_id("seg", f"{identifier}:{event['start']:.3f}:{event['end']:.3f}"),
+            role_suffix = f":{voice[0]}:{voice[1]}" if voice else ""
+            event.update(id=stable_id("seg", f"{identifier}:{event['start']:.3f}:{event['end']:.3f}{role_suffix}"),
                          recording_id=identifier, schema_version=1, profile_id=profile_id, label_quality="checked_gold")
             per_recording[identifier][key] = event
     for recording in recordings.values():
@@ -186,7 +214,7 @@ def prepare_corpus(config_path: str | Path = "configs/corpus.json", *, workspace
     write_json(workspace / "artifacts/reports/corpus_issues.json", issues)
     print(f"paired: {len(recordings)} recordings; issues: {len(issues)}", flush=True)
     link_cache = workspace / "data/inventory/audio_overlap_links.json"
-    fingerprint_signature = hashlib.sha256(json.dumps([{key: item[key] for key in ("id", "size_bytes", "mtime_ns")} for item in media], sort_keys=True).encode()).hexdigest()
+    fingerprint_signature = fingerprint_inventory_signature(media)
     cached = json.loads(link_cache.read_text()) if link_cache.exists() else {}
     audio_links = []
     if fingerprints:
@@ -227,7 +255,7 @@ def prepare_corpus(config_path: str | Path = "configs/corpus.json", *, workspace
             recording["source_group_evidence"] = ("curated_previous_groups_and_verified_audio_overlap" if fingerprints
                                                   else "curated_previous_groups_incomplete_new_audit")
     assignments = split_groups(active_recordings, segments, config["split_ratios"], int(config["seed"]),
-                               minimum_holdout_groups=int(config.get("minimum_holdout_groups", 1)),
+                               train_only=train_only, minimum_holdout_groups=int(config.get("minimum_holdout_groups", 1)),
                                minimum_train_singing_fraction=float(config.get("minimum_train_singing_fraction", 0)))
     for recording in active_recordings:
         recording["split"] = assignments[recording["source_group_id"]]
@@ -269,6 +297,7 @@ def prepare_corpus(config_path: str | Path = "configs/corpus.json", *, workspace
             active.append(item["end"])
             max_concurrency = max(max_concurrency, len(active))
     summary = {"schema_version": 1, "source_root": str(source_root), "seed": config["seed"], "ass_files": len(ass_paths),
+               **quarantine.metadata(),
                "media_files": len(media), "selected_checked_ass": len(selected), "superseded_checked_ass": len(superseded),
                "recordings": len(active_recordings), "segments": len(segments), "source_groups": len(assignments),
                "audio_overlap_links": len(audio_links), "audio_overlap_audit_complete": fingerprints,
@@ -278,11 +307,16 @@ def prepare_corpus(config_path: str | Path = "configs/corpus.json", *, workspace
                "split_policy": {"method": "deterministic_group_multitarget_local_search", "features": ["known_seconds", "speech_seconds", "singing_seconds", "speech_segments", "singing_segments", "source_groups"],
                                 "minimum_holdout_groups": config.get("minimum_holdout_groups", 1),
                                 "minimum_train_singing_fraction": config.get("minimum_train_singing_fraction", 0),
-                                "model_performance_used": False},
+                                "training_only_media": sorted(train_only), "model_performance_used": False},
                "achieved_known_seconds_ratios": {split: round(value["known_seconds"] / max(sum(item["known_seconds"] for item in split_summary.values()), 1), 6) for split, value in split_summary.items()}}
+    if config_path.read_bytes() != config_bytes or (manifest_path and sha256_file(manifest_path) != manifest_hash):
+        raise ValueError("Source registration or configuration changed during preparation")
     if manifest_path:
-        summary.update(source_manifest=str(manifest_path), source_manifest_sha256=sha256_file(manifest_path))
-    write_json(workspace / "artifacts/reports/corpus_summary.json", summary)
+        summary.update(source_manifest=str(manifest_path), source_manifest_sha256=manifest_hash)
+    quarantine.check_current()
+    if training_sources(config_path.parent.parent) != train_only:
+        raise ValueError("Training selection changed during preparation.")
+    write_json(summary_path, summary)
     from .validate import validate_corpus
 
     integrity = validate_corpus(workspace, verify_audio=extract)

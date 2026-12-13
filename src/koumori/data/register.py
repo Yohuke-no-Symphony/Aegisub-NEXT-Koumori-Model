@@ -1,4 +1,4 @@
-"""Register explicitly checked video/ASS pairs in the active, project-contained source archive."""
+"""Register explicitly checked media/ASS pairs in the active, project-contained source archive."""
 
 from __future__ import annotations
 
@@ -18,6 +18,8 @@ from pathlib import Path, PureWindowsPath
 
 from .ass import read_ass, recover_events
 from .curated import VIDEO_EXTENSIONS, load_curated_sources
+from .mapping import event_counts, load_profile, recover_mapped, supervised_ranges
+from .mapping_catalog import select_profile
 from .media import MEDIA_EXTENSIONS, probe_media, sha256_file
 from .merge_ass import unknown_ranges
 from .registration_transaction import contained_path, publish_files, registration_lock
@@ -67,14 +69,11 @@ def _configured_paths(config_path: Path, config: dict) -> tuple[Path, Path, Path
     return project, source, manifest, provenance
 
 
-def _probe_video(path: Path) -> dict:
+def _probe_video(path: Path, audio_stream_index: int | None = None) -> dict:
     try:
-        process = subprocess.run([
-            "ffprobe", "-v", "error", "-select_streams", "v", "-show_entries", "stream=index", "-of", "json", str(path),
-        ], check=True, capture_output=True, text=True)
-        if not json.loads(process.stdout).get("streams"):
+        result = probe_media(path, path.parent, audio_stream_index)
+        if path.suffix.lower() in VIDEO_EXTENSIONS and not result["video_stream_count"]:
             raise ValueError(f"Media has no video stream: {path}")
-        result = probe_media(path, path.parent)
     except (subprocess.CalledProcessError, json.JSONDecodeError, KeyError, TypeError) as error:
         raise ValueError(f"Cannot probe the supplied video and audio stream: {path}") from error
     if not math.isfinite(result["duration_seconds"]) or result["duration_seconds"] <= 0:
@@ -82,7 +81,7 @@ def _probe_video(path: Path) -> dict:
     return result
 
 
-def _document(path: Path, raw: bytes) -> tuple[dict, list[dict], dict]:
+def _document(path: Path, raw: bytes) -> tuple[dict, dict]:
     text = raw.decode("utf-8-sig")
     sections, section, styles, style_fields, event_fields, references = [], "", set(), [], [], {}
     event_rows = []
@@ -144,13 +143,14 @@ def _document(path: Path, raw: bytes) -> tuple[dict, list[dict], dict]:
             raise ValueError(f"Undefined dialogue style: {path}:{event['line']}")
         if not all(math.isfinite(event[key]) and event[key] >= 0 for key in ("start", "end")):
             raise ValueError(f"Invalid ASS interval: {path}:{event['line']}")
-    recovered, _ = recover_events(document)
-    if not recovered:
-        raise ValueError("ASS has no recoverable authored vocal intervals")
-    return document, recovered, {f"{section}:{key}": value for (section, key), value in references.items()}
+    return document, {f"{section}:{key}": value for (section, key), value in references.items()}
 
 
-def _pairing_evidence(video: Path, ass: Path, digest: str, references: dict, existing: dict | None) -> dict:
+def _pairing_evidence(video: Path, ass: Path, digest: str, references: dict, existing: dict | None,
+                      use_selected_media: bool) -> dict:
+    if use_selected_media:
+        return {"method": "explicit_selected_media_override", "references": references, "video_sha256": digest,
+                "acoustic_alignment_verified": False}
     accepted = {_fold(video.name)}
     if existing:
         accepted.add(_fold(Path(existing["video_path"]).name))
@@ -174,10 +174,11 @@ def _rewrite_headers(raw: bytes, video_name: str) -> tuple[bytes, list[dict]]:
     newline = "\r\n" if b"\r\n" in raw else "\r" if b"\r" in raw and b"\n" not in raw else "\n"
     output, section, present = [], "", set()
     garbage = any(line.strip().lower() == "[aegisub project garbage]" for line in lines)
+    keys = ("Audio File", "Video File") if Path(video_name).suffix.lower() in VIDEO_EXTENSIONS else ("Audio File",)
 
     def complete_header() -> None:
         if section == "[aegisub project garbage]":
-            for key in ("Audio File", "Video File"):
+            for key in keys:
                 if key.lower() not in present:
                     if output and not output[-1].endswith(("\n", "\r")):
                         output[-1] += newline
@@ -185,8 +186,8 @@ def _rewrite_headers(raw: bytes, video_name: str) -> tuple[bytes, list[dict]]:
         elif section == "[script info]" and not garbage:
             if output and not output[-1].endswith(("\n", "\r")):
                 output[-1] += newline
-            output.extend([f"[Aegisub Project Garbage]{newline}", f"Audio File: {video_name}{newline}",
-                           f"Video File: {video_name}{newline}"])
+            output.append(f"[Aegisub Project Garbage]{newline}")
+            output.extend(f"{key}: {video_name}{newline}" for key in keys)
 
     for line in lines:
         if line.strip().startswith("["):
@@ -196,6 +197,8 @@ def _rewrite_headers(raw: bytes, video_name: str) -> tuple[bytes, list[dict]]:
         if section in _HEADER_SECTIONS and ":" in line and not line.lstrip().startswith(";"):
             key = line.split(":", 1)[0].strip().lower()
             if key in _MEDIA_KEYS:
+                if key == "video file" and "Video File" not in keys:
+                    continue
                 present.add(key)
                 suffix = "\r\n" if line.endswith("\r\n") else "\n" if line.endswith("\n") else "\r" if line.endswith("\r") else ""
                 line = f"{'Audio File' if key == 'audio file' else 'Video File'}: {video_name}{suffix}"
@@ -233,32 +236,23 @@ def _coverage(fully_checked: bool, ranges: list[dict] | None, duration: float, e
 
 
 def _load_archive(manifest_path: Path, source_root: Path, provenance_root: Path, project: Path, workers: int) -> dict:
-    if source_root.exists() and any(path.is_file() and path.suffix.lower() in MEDIA_EXTENSIONS - VIDEO_EXTENSIONS
-                                    for path in source_root.rglob("*")):
-        raise ValueError("The registered source directory contains unsupported unpaired audio files")
     if not manifest_path.exists():
         if source_root.exists() and any(path.is_file() for path in source_root.rglob("*")):
             raise ValueError("Without a source_manifest the source directory must be empty; found unregistered files")
         return {"schema_version": 2, "status": "complete", "source_root": ".", "items": []}
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     with redirect_stdout(sys.stderr):
-        entries = load_curated_sources(manifest_path, source_root, provenance_root, workers)
+        entries = load_curated_sources(manifest_path, source_root, provenance_root, workers, project_root=project)
     for entry in entries.values():
         item = entry["item"]
         for field, actual in (("video_path", entry["media_path"]), ("ass_path", entry["ass_path"])):
             configured = contained_path(project, source_root / item[field])
             if configured != actual:
                 raise ValueError("Active manifest paths differ from discovered pairs; synchronize the source layout first")
-        if item.get("registration_provenance_path"):
-            report_path = contained_path(project, project / item["registration_provenance_path"])
-            if sha256_file(report_path) != item.get("registration_provenance_sha256"):
-                raise ValueError("Registration provenance hash mismatch")
-            report = json.loads(report_path.read_text(encoding="utf-8"))
-            if (report.get("status") != "complete" or report.get("schema_version") != 1
-                    or any(report.get(field) != item[field] for field in ("video_path", "ass_path", "video_sha256",
-                                                                         "known_ranges", "unknown_ranges", "domain"))
-                    or report.get("output_ass_sha256") != item["ass_sha256"]
-                    or report.get("revision") != item.get("registration_revision")):
+        if "registration" in entry:
+            contained_path(project, project / item["registration_provenance_path"])
+            report = entry["registration"]
+            if any(report.get(field) != item[field] for field in ("video_path", "ass_path")):
                 raise ValueError("Registration provenance does not describe the active source pair")
             for relative, digest in report["archived_files"].items():
                 path = contained_path(project, project / relative)
@@ -274,18 +268,27 @@ def _result(status: str, item: dict, manifest_path: Path, project: Path, source_
                                          "known_ranges", "unknown_ranges", "completeness", "domain")},
             "video_path": (source_root / item["video_path"]).relative_to(project).as_posix(),
             "ass_path": (source_root / item["ass_path"]).relative_to(project).as_posix(),
+            "audio_stream_index": item["audio_stream_index"], "pairing_method": item.get("pairing_method"),
+            "pending_events": item.get("pending_events", 0), "mapping_profile_path": item.get("mapping_profile_path"),
+            "mapping_profile_sha256": item.get("mapping_profile_sha256"),
+            "mapping_selection": item.get("mapping_selection", "snapshot" if item.get("mapping_profile_path") else "none"),
+            "mapping_profile_name": item.get("mapping_profile_name"), "warnings": item.get("warnings", []),
+            "supervised_recovered_event_count": item.get("supervised_recovered_event_count"),
             "registration_provenance_path": item.get("registration_provenance_path"),
             "prepared_data_updated": False, "training_started": False}
 
 
 def register_sample(config_path: str | Path = "configs/corpus.json", *, video: str | Path, ass: str | Path,
                     title: str, domain: str, fully_checked: bool = False, checked_ranges: list[dict] | None = None,
-                    replace_ass: bool = False) -> dict:
+                    replace_ass: bool = False, audio_stream_index: int | None = None, use_selected_media: bool = False,
+                    mapping_profile: str | Path | dict | None = None) -> dict:
     """Copy one checked pair into the active archive, or explicitly revise its ASS without retiming.
 
     Coverage is an explicit editorial declaration, not acoustic acceptance. ``speech``/``singing``
     apply to every recovered interval during preparation; ``mixed``/``unknown`` retain style-derived
-    interval domains. Existing videos keep their title directory. Revisions archive the old ASS,
+    interval domains. Manual and uniquely matched project mappings supersede that fallback and are
+    frozen at registration. Existing samples retain their original policy unless explicitly revised.
+    Existing media keep their title directory. Revisions archive the old ASS,
     old item and complete prior active manifest under ``data/source-provenance``. Historical runs
     and prepared datasets are never rewritten. All paths in the returned result are project-relative.
     """
@@ -296,17 +299,20 @@ def register_sample(config_path: str | Path = "configs/corpus.json", *, video: s
     title = _title(title)
     if domain not in DOMAINS:
         raise ValueError(f"domain must be one of {DOMAINS}")
-    if not isinstance(replace_ass, bool):
-        raise TypeError("replace_ass must be an explicit boolean")
+    if not isinstance(replace_ass, bool) or not isinstance(use_selected_media, bool):
+        raise TypeError("replace_ass and use_selected_media each require an explicit boolean")
+    if audio_stream_index is not None and (type(audio_stream_index) is not int or audio_stream_index < 0):
+        raise ValueError("Audio stream index must be a nonnegative integer")
+    profile = load_profile(mapping_profile) if mapping_profile is not None else None
     video, ass = Path(video).resolve(), Path(ass).resolve()
-    if not video.is_file() or video.suffix.lower() not in VIDEO_EXTENSIONS or not ass.is_file() or ass.suffix.lower() != ".ass":
-        raise ValueError("Registration requires one existing supported video and one ASS file")
+    if not video.is_file() or video.suffix.lower() not in MEDIA_EXTENSIONS or not ass.is_file() or ass.suffix.lower() != ".ass":
+        raise ValueError("Registration requires one existing supported media file and one ASS file")
     with registration_lock(project):
         manifest = _load_archive(manifest_path, source_root, provenance_root, project, int(config.get("workers", 4)))
         before_manifest = manifest_path.read_bytes() if manifest_path.exists() else None
         video_sha = sha256_file(video)
         original = ass.read_bytes()
-        document, events, references = _document(ass, original)
+        document, references = _document(ass, original)
         existing = next((item for item in manifest["items"] if item["video_sha256"] == video_sha), None)
         key = "nano_" + video_sha[:12]
         for item in manifest["items"]:
@@ -327,30 +333,59 @@ def register_sample(config_path: str | Path = "configs/corpus.json", *, video: s
             ass_path = contained_path(project, video_path.with_suffix(".ass"))
             if video_path.exists() or ass_path.exists():
                 raise ValueError("Canonical pair path already exists without this content identity")
-        evidence = _pairing_evidence(video, ass, video_sha, references, existing)
-        media = _probe_video(video)
+        evidence = _pairing_evidence(video, ass, video_sha, references, existing, use_selected_media)
+        media = _probe_video(video) if audio_stream_index is None else _probe_video(video, audio_stream_index)
+        if existing and audio_stream_index is None and existing["audio_stream_index"] != media["audio_stream_index"]:
+            media = _probe_video(video, existing["audio_stream_index"])
         duration = media["duration_seconds"]
         if not isinstance(duration, (int, float)) or not math.isfinite(duration) or duration <= 0:
-            raise ValueError("Video duration must be positive and finite")
-        if any(event["start"] < 0 or event["end"] > duration for event in events):
-            raise ValueError("Recoverable ASS intervals lie outside the supplied video timeline")
-        known = _coverage(fully_checked, checked_ranges, duration, events)
+            raise ValueError("Media duration must be positive and finite")
+        selection = "manual" if profile is not None else "none"
+        warnings = []
+        if profile is None:
+            if existing and existing.get("mapping_profile_path"):
+                profile = load_profile(contained_path(project, project / existing["mapping_profile_path"]))
+                selection = "snapshot"
+            elif existing is None:
+                preview, profile = select_profile(project, document, manifest=manifest)
+                selection = preview["selection"]
+                warnings = preview["warnings"]
+                if selection == "ambiguous":
+                    raise ValueError("映射模板存在歧义，请用 --mapping-profile 显式选择。 " + " ".join(warnings))
+        tolerance = config.get("bilingual_tolerance_seconds", .1)
+        profile_sha = _sha(_json_bytes(profile)) if profile is not None else None
+        if profile is None:
+            events, exclusions = recover_events(document, tolerance)
+        else:
+            events, exclusions = recover_mapped(document, profile, tolerance)
+        authored = events + [row for row in exclusions if row.get("status") == "review_required"]
+        if not authored:
+            raise ValueError("ASS has no recoverable authored vocal intervals")
+        if any(event["start"] < 0 or event["end"] > duration for event in authored):
+            raise ValueError("Recoverable ASS intervals lie outside the supplied media timeline")
+        declared = _coverage(fully_checked, checked_ranges, duration, authored)
+        known = supervised_ranges(declared, duration, events, exclusions) if profile is not None else declared
         unknown = unknown_ranges(known, duration)
         content, event_provenance = _rewrite_headers(original, video_path.name)
         ass_sha = _sha(content)
         if existing:
-            if (not math.isclose(existing["duration_seconds"], duration, rel_tol=0, abs_tol=1e-6)
-                    or existing["audio_stream_index"] != media["audio_stream_index"]):
-                raise ValueError("Registered media duration/audio stream disagrees with this video")
-            if existing["ass_sha256"] == ass_sha and existing["known_ranges"] == known and existing.get("domain") == domain:
+            if not math.isclose(existing["duration_seconds"], duration, rel_tol=0, abs_tol=1e-6):
+                raise ValueError("Registered media duration disagrees with this file")
+            if (existing["ass_sha256"] == ass_sha and existing["known_ranges"] == known and existing.get("domain") == domain
+                    and existing["audio_stream_index"] == media["audio_stream_index"]
+                    and existing.get("mapping_profile_sha256") == profile_sha
+                    and existing.get("declared_ranges", known) == declared
+                    and existing.get("mapping_tolerance_seconds", tolerance) == tolerance):
                 return _result("unchanged", existing, manifest_path, project, source_root)
             if not replace_ass:
-                raise ValueError("This video is registered; use --replace-ass to explicitly revise its ASS/coverage/domain")
+                raise ValueError("This media is registered; use --replace-ass to revise ASS, coverage, domain, track or mapping")
         elif replace_ass:
             raise ValueError("--replace-ass requires an already registered video")
         before_sha = _sha(before_manifest) if before_manifest is not None else None
         revision_id = _sha(_json_bytes({"video_sha256": video_sha, "original_ass_sha256": _sha(original),
                                        "ass_sha256": ass_sha, "known_ranges": known, "domain": domain,
+                                       "audio_stream_index": media["audio_stream_index"], "declared_ranges": declared,
+                                       "mapping_profile_sha256": profile_sha, "bilingual_tolerance_seconds": tolerance,
                                        "previous_manifest_sha256": before_sha}))
         revision = contained_path(project, project / "data/source-provenance" / video_sha / revision_id)
         if revision.exists():
@@ -367,8 +402,7 @@ def register_sample(config_path: str | Path = "configs/corpus.json", *, video: s
         }
         retained = [event for event in events if any(interval["start"] <= event["start"] and event["end"] <= interval["end"]
                                                     for interval in known)]
-        warnings = []
-        if domain == "mixed" and "singing" not in {event["domain"] for event in events}:
+        if profile is None and domain == "mixed" and "singing" not in {event["domain"] for event in events}:
             warnings.append("mixed_domain_without_style_derived_singing; review ASS style labels before training")
         item = {
             "file_key": key, "display_title": title, "project": existing.get("project", video_path.parent.relative_to(source_root).as_posix()) if existing else video_path.parent.relative_to(source_root).as_posix(),
@@ -391,6 +425,13 @@ def register_sample(config_path: str | Path = "configs/corpus.json", *, video: s
         }
         if existing:
             item.update({key: value for key, value in existing.items() if key.startswith("previous_")})
+        preserve_source = (existing is not None and existing["ass_sha256"] == ass_sha
+                           and ass == ass_path and video == video_path)
+        if preserve_source:
+            # Editing labels on a canonical pair must retain every original part's line provenance.
+            item.update({key: value for key, value in existing.items()
+                         if key.startswith(("merge_", "source_video", "original_"))
+                         or key in ("source_ass_documents", "copy_method", "alternative_checked_ass")})
         report = {
             "schema_version": 1, "status": "complete", "registered_at": now, "revision": revision_id,
             "operation": "replace_ass" if existing else "add_pair", "video_path": item["video_path"],
@@ -405,6 +446,19 @@ def register_sample(config_path: str | Path = "configs/corpus.json", *, video: s
             "warnings": warnings,
         }
         contents = [(revision / "original.ass", original)]
+        if profile is not None:
+            profile_path = (relative_revision / "mapping-profile.json").as_posix()
+            counts = event_counts(retained, exclusions)
+            mapping_info = {**counts, "mapping_selection": selection,
+                            "mapping_profile_path": profile_path, "mapping_profile_sha256": profile_sha,
+                            "mapping_profile_name": profile["name"], "mapping_tolerance_seconds": tolerance,
+                            "declared_ranges": declared}
+            item.update(mapping_info)
+            if counts["pending_events"]:
+                item["content_review_status"] = "review_required"
+                warnings.append("pending_mapping_intervals_excluded_from_supervision")
+            report.update(mapping_info, domain_policy="mapping_profile", mapping_exclusions=exclusions)
+            contents.append((revision / "mapping-profile.json", _json_bytes(profile)))
         if before_manifest is not None:
             report["previous_manifest_path"] = (relative_revision / "previous-manifest.json").as_posix()
             contents.append((revision / "previous-manifest.json", before_manifest))
@@ -431,10 +485,12 @@ def register_sample(config_path: str | Path = "configs/corpus.json", *, video: s
         files = [(path, value, _sha(value)) for path, value in contents]
         if existing is None:
             files.append((video_path, video, video_sha))
-        files.extend([(ass_path, content, ass_sha), (manifest_path, _json_bytes(updated), _sha(_json_bytes(updated)))])
+        if not preserve_source:
+            files.append((ass_path, content, ass_sha))
+        files.append((manifest_path, _json_bytes(updated), _sha(_json_bytes(updated))))
         expected_old = {path: None for path, _, _ in files}
         expected_old[manifest_path] = before_sha
-        if existing:
+        if existing and not preserve_source:
             expected_old[ass_path] = existing["ass_sha256"]
         if config_path.read_bytes() != config_bytes or sha256_file(ass) != _sha(original) or sha256_file(video) != video_sha:
             raise ValueError("Registration input or configuration changed during validation")
@@ -443,9 +499,12 @@ def register_sample(config_path: str | Path = "configs/corpus.json", *, video: s
 
 
 def main(argv: list[str] | None = None) -> None:
-    parser = argparse.ArgumentParser(description="Register checked video/ASS sources without retiming or changing originals")
+    parser = argparse.ArgumentParser(description="Register checked media/ASS sources without retiming or changing originals")
     parser.add_argument("--config", default="configs/corpus.json")
-    parser.add_argument("--video", required=True)
+    parser.add_argument("--video", "--media", required=True)
+    parser.add_argument("--audio-stream-index", type=int, help="Absolute FFmpeg audio stream index")
+    parser.add_argument("--mapping-profile", help="Path to a mapping profile or literal JSON")
+    parser.add_argument("--use-selected-media", action="store_true", help="Explicitly override ASS media references")
     parser.add_argument("--ass", required=True)
     parser.add_argument("--title", required=True)
     parser.add_argument("--domain", choices=DOMAINS, required=True,
@@ -461,7 +520,9 @@ def main(argv: list[str] | None = None) -> None:
             value = args.checked_ranges
             ranges = json.loads(Path(value[1:]).read_text(encoding="utf-8-sig") if value.startswith("@") else value)
         result = register_sample(args.config, video=args.video, ass=args.ass, title=args.title, domain=args.domain,
-                                 fully_checked=args.fully_checked, checked_ranges=ranges, replace_ass=args.replace_ass)
+                                 fully_checked=args.fully_checked, checked_ranges=ranges, replace_ass=args.replace_ass,
+                                 audio_stream_index=args.audio_stream_index, use_selected_media=args.use_selected_media,
+                                 mapping_profile=args.mapping_profile)
     except (ValueError, OSError) as error:
         parser.exit(2, f"Sample registration failed: {error}\n")
     print(json.dumps(result, ensure_ascii=False, indent=2, allow_nan=False))

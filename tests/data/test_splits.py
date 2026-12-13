@@ -1,4 +1,33 @@
-from koumori.data.splits import merge_ranges, source_groups, split_groups
+import hashlib
+import json
+
+import pytest
+
+from koumori.data.splits import merge_ranges, source_groups, split_groups, training_sources, verify_training_sources
+
+
+def test_training_only_sources_include_every_version_of_the_group_without_consuming_holdouts(tmp_path):
+    recordings = [{"id": str(i), "source_group_id": str(i // 2), "known_ranges": [{"start": 0, "end": 1}],
+                   "media_sha256": hashlib.sha256(str(i).encode()).hexdigest()} for i in range(12)]
+    selected = [recordings[i]["media_sha256"] for i in (0, 3, 7)]
+    (tmp_path / "data").mkdir()
+    (tmp_path / "data/training-sources.json").write_text(json.dumps({"schema_version": 1, "media_sha256": selected}))
+    pins = training_sources(tmp_path)
+    assert pins == set(selected)
+    ratios = {"train": .8, "validation": .1, "test": .1}
+    assignments = split_groups(recordings, [], ratios, 1, train_only=pins)
+    for row in recordings:
+        row["split"] = assignments[row["source_group_id"]]
+    verify_training_sources(recordings, pins)
+    assert all(assignments[key] == "train" for key in ("0", "1", "3"))
+    assert set(assignments.values()) == {"train", "validation", "test"}
+    recordings[1]["split"] = "test"
+    with pytest.raises(ValueError, match="training-only"):
+        verify_training_sources(recordings, pins)
+    with pytest.raises(ValueError, match="Missing training-only"):
+        split_groups(recordings, [], ratios, 1, train_only={"f" * 64})
+    with pytest.raises(ValueError, match="holdout"):
+        split_groups(recordings, [], ratios, 1, train_only={r["media_sha256"] for r in recordings})
 
 
 def test_same_project_versions_and_detected_cross_project_clips_share_group():

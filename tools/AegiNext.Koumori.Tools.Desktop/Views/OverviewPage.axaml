@@ -1,0 +1,150 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:views="using:AegiNext.Koumori.Tools.Desktop.Views"
+             xmlns:vm="using:AegiNext.Koumori.Tools.Desktop.ViewModels"
+             x:Class="AegiNext.Koumori.Tools.Desktop.Views.OverviewPage" x:DataType="vm:ShellViewModel">
+  <ScrollViewer>
+    <StackPanel Spacing="18">
+      <Grid ColumnDefinitions="*,*,*,*" ColumnSpacing="16">
+        <Border Grid.Column="0" Classes="card">
+          <StackPanel Spacing="13">
+            <Grid ColumnDefinitions="*,Auto">
+              <TextBlock Classes="subtle" Text="已登记素材" />
+              <Path Grid.Column="1" Stroke="{StaticResource AccentBrush}" StrokeThickness="1.7" StrokeLineCap="Round"
+                    Width="18" Height="18" Stretch="Uniform" Data="M3 5H9L11 8H21V20H3Z" />
+            </Grid>
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <TextBlock Classes="number" Text="{Binding SampleCount}" />
+              <TextBlock Classes="subtle" Text="组" VerticalAlignment="Bottom" Margin="0,0,0,4" />
+            </StackPanel>
+          </StackPanel>
+        </Border>
+        <Border Grid.Column="1" Classes="card">
+          <StackPanel Spacing="13">
+            <Grid ColumnDefinitions="*,Auto">
+              <TextBlock Classes="subtle" Text="媒体总时长" />
+              <Path Grid.Column="1" Stroke="{StaticResource AccentBrush}" StrokeThickness="1.7" StrokeLineCap="Round"
+                    Width="18" Height="18" Stretch="Uniform" Data="M12 3A9 9 0 1 1 11.99 3 M12 7V12L16 14" />
+            </Grid>
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <TextBlock Classes="number" Text="{Binding MediaHours}" />
+              <TextBlock Classes="subtle" Text="小时" VerticalAlignment="Bottom" Margin="0,0,0,4" />
+            </StackPanel>
+          </StackPanel>
+        </Border>
+        <Border Grid.Column="2" Classes="card">
+          <StackPanel Spacing="13">
+            <Grid ColumnDefinitions="*,Auto">
+              <TextBlock Classes="subtle" Text="部分已校" />
+              <Path Grid.Column="1" Stroke="{StaticResource AccentBrush}" StrokeThickness="1.7" StrokeLineCap="Round"
+                    Width="18" Height="18" Stretch="Uniform" Data="M4 3H20V21H4Z M8 12L11 15L17 9" />
+            </Grid>
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <TextBlock Classes="number" Text="{Binding PartialCount}" />
+              <TextBlock Classes="subtle" Text="组" VerticalAlignment="Bottom" Margin="0,0,0,4" />
+            </StackPanel>
+          </StackPanel>
+        </Border>
+        <Border Grid.Column="3" Classes="card">
+          <StackPanel Spacing="13">
+            <Grid ColumnDefinitions="*,Auto">
+              <TextBlock Classes="subtle" Text="已准备特征" />
+              <Path Grid.Column="1" Stroke="{StaticResource AccentBrush}" StrokeThickness="1.7" StrokeLineCap="Round"
+                    Width="18" Height="18" Stretch="Uniform" Data="M4 9V15 M9 3V21 M14 6V18 M19 10V14" />
+            </Grid>
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <TextBlock Classes="number" Text="{Binding Snapshot.Prepared.Count}" />
+              <TextBlock Classes="subtle" Text="版" VerticalAlignment="Bottom" Margin="0,0,0,4" />
+            </StackPanel>
+          </StackPanel>
+        </Border>
+      </Grid>
+      <Grid ColumnDefinitions="1.35*,*" ColumnSpacing="18">
+        <Border Classes="card">
+          <StackPanel Spacing="17">
+            <Grid ColumnDefinitions="*,Auto">
+              <TextBlock Classes="heading" Text="已校人声分布" />
+              <Button Grid.Column="1" Classes="link" Command="{Binding NavigateCommand}" CommandParameter="analysis" Content="查看分析  →" />
+            </Grid>
+            <StackPanel IsVisible="{Binding HasReport}" Spacing="16">
+              <Grid ColumnDefinitions="*,Auto">
+                <StackPanel Orientation="Horizontal" Spacing="9">
+                  <TextBlock Classes="number" Text="{Binding KnownHours}" />
+                  <TextBlock Classes="subtle" Text="小时已校" VerticalAlignment="Bottom" Margin="0,0,0,5" />
+                </StackPanel>
+                <TextBlock Grid.Column="1" Classes="subtle" Text="{Binding AnalysisVersion}" />
+              </Grid>
+              <ProgressBar Height="12" CornerRadius="6" Value="{Binding SpeechShare}" IsVisible="{Binding HasCounts}"
+                           Background="{StaticResource SongBrush}" Foreground="{StaticResource AccentBrush}" />
+              <Grid ColumnDefinitions="*,*" ColumnSpacing="16">
+                <StackPanel Grid.Column="0" Spacing="6">
+                  <StackPanel Orientation="Horizontal" Spacing="8">
+                    <Ellipse Fill="{StaticResource AccentBrush}" Width="9" Height="9" />
+                    <TextBlock Classes="subtle" Text="对白" />
+                    <TextBlock Classes="subtle" Text="{Binding SpeechShare, StringFormat='{}{0:N1}%'}" />
+                  </StackPanel>
+                  <TextBlock FontSize="21" FontWeight="SemiBold" Text="{Binding Report.SpeechEvents, StringFormat='{}{0:N0} 条'}" />
+                </StackPanel>
+                <StackPanel Grid.Column="1" Spacing="6">
+                  <StackPanel Orientation="Horizontal" Spacing="8">
+                    <Ellipse Fill="{StaticResource SongBrush}" Width="9" Height="9" />
+                    <TextBlock Classes="subtle" Text="演唱" />
+                    <TextBlock Classes="subtle" Text="{Binding SingingShare, StringFormat='{}{0:N1}%'}" />
+                  </StackPanel>
+                  <TextBlock FontSize="21" FontWeight="SemiBold" Text="{Binding Report.SingingEvents, StringFormat='{}{0:N0} 条'}" />
+                </StackPanel>
+              </Grid>
+            </StackPanel>
+            <TextBlock IsVisible="{Binding !HasReport}" Text="导入素材后，运行分析以查看已校范围和人声分布。" TextWrapping="Wrap" Margin="0,25" />
+            <Border Classes="line" />
+            <TextBlock Classes="subtle" Text="{Binding ReportStatus}" Classes.warning="{Binding !CanPrepare}" />
+          </StackPanel>
+        </Border>
+        <Border Grid.Column="1" Classes="card">
+          <Grid RowDefinitions="Auto,*,*,*" RowSpacing="10">
+            <TextBlock Classes="heading" Text="训练流程" Margin="0,5,0,8" />
+            <Button Grid.Row="1" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Padding="12,9"
+                    Background="#202C39" Command="{Binding NavigateCommand}" CommandParameter="import">
+              <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="14">
+                <TextBlock Classes="accent" Text="01" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" />
+                <StackPanel Grid.Column="1" Spacing="4">
+                  <TextBlock Text="登记素材" FontWeight="SemiBold" />
+                  <TextBlock Classes="subtle" Text="音视频、已校字幕与映射" />
+                </StackPanel>
+                <TextBlock Grid.Column="2" Text="→" Classes="subtle" FontSize="17" />
+              </Grid>
+            </Button>
+            <Button Grid.Row="2" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Padding="12,9"
+                    Background="#202C39" Command="{Binding NavigateCommand}" CommandParameter="analysis">
+              <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="14">
+                <TextBlock Classes="accent" Text="02" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" />
+                <StackPanel Grid.Column="1" Spacing="4">
+                  <TextBlock Text="分析与准备" FontWeight="SemiBold" />
+                  <TextBlock Classes="subtle" Text="检查范围并生成特征" />
+                </StackPanel>
+                <TextBlock Grid.Column="2" Text="→" Classes="subtle" FontSize="17" />
+              </Grid>
+            </Button>
+            <Button Grid.Row="3" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Padding="12,9"
+                    Background="#202C39" Command="{Binding NavigateCommand}" CommandParameter="training">
+              <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="14">
+                <TextBlock Classes="accent" Text="03" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" />
+                <StackPanel Grid.Column="1" Spacing="4">
+                  <TextBlock Text="训练模型" FontWeight="SemiBold" />
+                  <TextBlock Classes="subtle" Text="配置参数并启动训练" />
+                </StackPanel>
+                <TextBlock Grid.Column="2" Text="→" Classes="subtle" FontSize="17" />
+              </Grid>
+            </Button>
+          </Grid>
+        </Border>
+      </Grid>
+      <views:RunSummary />
+      <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12" Margin="4,0">
+        <TextBlock Classes="subtle" Text="当前模型" />
+        <TextBlock Grid.Column="1" Classes="cell" Text="{Binding ModelVersion}" />
+        <Button Grid.Column="2" Classes="link" Content="检查运行环境" Command="{Binding CheckEnvironmentCommand}" IsEnabled="{Binding CanStart}" />
+      </Grid>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

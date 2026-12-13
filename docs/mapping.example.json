@@ -1,0 +1,66 @@
+{
+  "schema_version": 1,
+  "name": "Bilingual concert",
+  "rules": [
+    {
+      "style": "Dialogue",
+      "actor": null,
+      "effect": null,
+      "role": "Host",
+      "domain": "speech",
+      "language": "ja",
+      "usage": "primary",
+      "group": false
+    },
+    {
+      "style": "Lyrics",
+      "actor": null,
+      "effect": null,
+      "role": "Singer",
+      "domain": "singing",
+      "language": "ja",
+      "usage": "primary",
+      "group": false
+    },
+    {
+      "style": "Translation",
+      "actor": null,
+      "effect": null,
+      "role": "Singer",
+      "domain": "singing",
+      "language": "zh",
+      "usage": "translation",
+      "group": false
+    },
+    {
+      "style": "Chorus",
+      "actor": null,
+      "effect": null,
+      "role": "Ensemble",
+      "domain": "singing",
+      "language": "ja",
+      "usage": "primary",
+      "group": true
+    },
+    {
+      "style": "Credits",
+      "actor": null,
+      "effect": null,
+      "role": "",
+      "domain": "unknown",
+      "language": "",
+      "usage": "ignore",
+      "group": false
+    },
+    {
+      "style": "Review",
+      "actor": null,
+      "effect": null,
+      "role": "",
+      "domain": "unknown",
+      "language": "",
+      "usage": "pending",
+      "group": false
+    }
+  ]
+}

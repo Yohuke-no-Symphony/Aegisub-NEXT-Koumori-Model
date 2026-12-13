@@ -13,6 +13,14 @@ from .waveform import align_float_wave, inspect_wave
 MEDIA_EXTENSIONS = {".mp4", ".mkv", ".mov", ".m4v", ".mp3", ".m4a", ".wav", ".flac"}
 
 
+def fingerprint_inventory_signature(media: list[dict], *, legacy: bool = False) -> str:
+    fields = ("id", "size_bytes", "mtime_ns")
+    if not legacy:
+        fields += ("audio_stream_index",)
+    identity = [{key: item.get(key) for key in fields} for item in media]
+    return hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()
+
+
 def stable_id(prefix: str, value: str) -> str:
     return prefix + "_" + hashlib.sha256(value.encode("utf-8")).hexdigest()[:16]
 
@@ -25,7 +33,8 @@ def sha256_file(path: Path) -> str:
     return digest.hexdigest()
 
 
-def probe_media(path: Path, root: Path) -> dict:
+def probe_media(path: Path, root: Path, audio_stream_index: int | None = None) -> dict:
+    """Resolve an absolute FFmpeg stream index, or the first audio stream if unspecified."""
     process = subprocess.run([
         "ffprobe", "-v", "error", "-show_entries",
         "format=duration,start_time:stream=index,codec_type,codec_name,sample_rate,channels,start_time,duration",
@@ -35,29 +44,42 @@ def probe_media(path: Path, root: Path) -> dict:
     audio = [stream for stream in information.get("streams", []) if stream.get("codec_type") == "audio"]
     if not audio:
         raise ValueError(f"Media has no audio stream: {path}")
+    selected = audio[0] if audio_stream_index is None else next(
+        (stream for stream in audio if stream["index"] == audio_stream_index), None)
+    if selected is None or (audio_stream_index is not None and type(audio_stream_index) is not int):
+        raise ValueError(f"Selected index {audio_stream_index} is not an audio stream in {path}")
     relative = path.relative_to(root).as_posix()
     stat = path.stat()
     return {
         "id": stable_id("rec", relative), "media_path": str(path), "relative_path": relative,
         "project": "/".join(path.relative_to(root).parts[:2]),
         "duration_seconds": float(information["format"]["duration"]),
-        "source_audio_start_seconds": float(audio[0].get("start_time", 0)),
+        "source_audio_start_seconds": float(selected.get("start_time", 0)),
         "source_format_start_seconds": float(information["format"].get("start_time", 0)),
-        "source_sample_rate": int(audio[0]["sample_rate"]), "source_channels": audio[0]["channels"],
-        "source_audio_codec": audio[0]["codec_name"], "audio_stream_index": audio[0]["index"],
+        "source_sample_rate": int(selected["sample_rate"]), "source_channels": selected["channels"],
+        "source_audio_codec": selected["codec_name"], "audio_stream_index": selected["index"],
+        "default_audio_stream_index": audio[0]["index"],
+        "video_stream_count": sum(stream.get("codec_type") == "video" for stream in information["streams"]),
         "audio_stream_count": len(audio), "size_bytes": stat.st_size, "mtime_ns": stat.st_mtime_ns,
     }
 
 
-def inventory_media(root: Path, cache_path: Path, workers: int = 4) -> list[dict]:
+def inventory_media(root: Path, cache_path: Path, workers: int = 4,
+                    audio_streams: dict[Path, int] | None = None, excluded: set[Path] | None = None) -> list[dict]:
     cache = {item["media_path"]: item for item in json.loads(cache_path.read_text())} if cache_path.exists() else {}
-    paths = sorted(path for path in root.rglob("*") if path.is_file() and path.suffix.lower() in MEDIA_EXTENSIONS)
+    paths = sorted(path for path in root.rglob("*") if path.is_file() and path.suffix.lower() in MEDIA_EXTENSIONS
+                   and (not excluded or path.resolve() not in excluded))
     def inspect(path: Path) -> dict:
         previous = cache.get(str(path))
         stat = path.stat()
-        if previous and previous.get("size_bytes") == stat.st_size and previous.get("mtime_ns") == stat.st_mtime_ns:
+        selected = (audio_streams or {}).get(path)
+        if selected is not None and (type(selected) is not int or selected < 0):
+            raise ValueError(f"Invalid audio stream index: {selected}")
+        if (previous and previous.get("size_bytes") == stat.st_size and previous.get("mtime_ns") == stat.st_mtime_ns
+                and previous.get("audio_stream_index") == (selected if selected is not None
+                                                          else previous.get("default_audio_stream_index"))):
             return previous
-        return probe_media(path, root)
+        return probe_media(path, root, selected)
     with ThreadPoolExecutor(max_workers=workers) as pool:
         result = list(pool.map(inspect, paths))
     cache_path.parent.mkdir(parents=True, exist_ok=True)

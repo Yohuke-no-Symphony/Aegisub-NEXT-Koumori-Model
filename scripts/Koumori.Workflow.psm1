@@ -25,7 +25,7 @@ function Get-KoumoriWorkflowPlan
     param([Parameter(Mandatory)][string]$ProjectRoot, [Parameter(Mandatory)][string]$Task, [hashtable]$Options = @{})
     $projectPath = [IO.Path]::GetFullPath($ProjectRoot)
     $version = [string](Get-KoumoriOption $Options 'Version' '')
-    $versionTasks = @('Analyze', 'Prepare', 'Train', 'Context', 'TrainContext', 'Build', 'Accept')
+    $versionTasks = @('ExportSegments', 'Analyze', 'Prepare', 'Train', 'Context', 'TrainContext', 'CheckBaseline', 'Refine', 'Build', 'Accept')
     if ($Task -in $versionTasks -and $version -notmatch '^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$')
     {
         throw '请提供新的 -Version，使用 1–64 位字母、数字、点、下划线或短横线。'
@@ -57,6 +57,12 @@ function Get-KoumoriWorkflowPlan
         }
         'AddSample'
         {
+            if ($Options.ContainsKey('Media'))
+            {
+                if ($Options.ContainsKey('Video')) { throw '请只指定一个 -Video 或 -Media。' }
+                $Options = $Options.Clone()
+                $Options.Video = $Options.Media
+            }
             foreach ($name in @('Video', 'Ass', 'Title'))
             {
                 if (!(Get-KoumoriOption $Options $name ''))
@@ -76,8 +82,32 @@ function Get-KoumoriWorkflowPlan
                 '--domain', [string](Get-KoumoriOption $Options 'Domain' 'unknown'))
             if ($fullyChecked) { $arguments += '--fully-checked' }
             else { $arguments += @('--checked-ranges', ('@' + (Resolve-KoumoriPath $projectPath $ranges))) }
+            $stream = Get-KoumoriOption $Options 'AudioStreamIndex' $null
+            if ($null -ne $stream)
+            {
+                if ("$stream" -notmatch '^\d+$') { throw 'AudioStreamIndex 必须是非负整数。' }
+                $arguments += @('--audio-stream-index', [string]$stream)
+            }
+            $profile = [string](Get-KoumoriOption $Options 'MappingProfile' '')
+            if ($profile)
+            {
+                if (!$profile.TrimStart().StartsWith('{'))
+                {
+                    $profile = Resolve-KoumoriPath $projectPath ($profile -replace '^@', '')
+                }
+                $arguments += @('--mapping-profile', $profile)
+            }
+            if ([bool](Get-KoumoriOption $Options 'UseSelectedMedia' $false)) { $arguments += '--use-selected-media' }
             if ([bool](Get-KoumoriOption $Options 'ReplaceAss' $false)) { $arguments += '--replace-ass' }
-            Add-Command '复制并登记同名视频与已校 ASS，保留来源和已校覆盖' $arguments
+            Add-Command '复制并登记媒体与已校 ASS，保留配对、音轨和映射信息' $arguments
+        }
+        'ExportSegments'
+        {
+            $arguments = @('run', 'python', '-m', 'koumori.data.export_segments', '--config', $config,
+                '--output', (Join-Path $projectPath "artifacts/segments/$version"))
+            $source = [string](Get-KoumoriOption $Options 'SourceMedia' '')
+            if ($source) { $arguments += @('--media', $source) }
+            Add-Command '按标签导出可试听的 WAV 与 ASS 分段' $arguments
         }
         'Analyze'
         {
@@ -129,6 +159,21 @@ function Get-KoumoriWorkflowPlan
                 '--epochs', [string](Get-KoumoriOption $Options 'ContextEpochs' 12),
                 '--patience', [string](Get-KoumoriOption $Options 'ContextPatience' 8),
                 '--batch-size', [string](Get-KoumoriOption $Options 'BatchSize' 8), '--calibrate-snap')
+        }
+        'CheckBaseline'
+        {
+            Add-Command '校验已验收的基准包、训练来源与隔离清单' @('run', 'python', '-B', '-m',
+                'koumori.ml.generation_workflow', '--root', $projectPath, '--version', $version)
+        }
+        'Refine'
+        {
+            if ("$version-generation".Length -gt 64)
+            {
+                throw '增量训练的版本需要为 -generation 后缀预留空间。'
+            }
+            Add-Command '按已锁定的基准校验并增量训练打轴模型' @('run', 'python', '-B', '-m',
+                'koumori.ml.generation_workflow', '--root', $projectPath, '--version', $version, '--train',
+                '--device', $device, '--epochs', [string](Get-KoumoriOption $Options 'ContextEpochs' 12))
         }
         'Build'
         {

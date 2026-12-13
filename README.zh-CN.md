@@ -16,7 +16,7 @@
   <a href="#5-在-aeginext-试用接受与安装">在 AegiNext 中使用</a>
 </p>
 
-使用人工校对 ASS 和对应视频音轨，训练 AegiNext 的自动打轴与时间线吸附模型。模型学习样本原有的制作时间轴，保留断句、留白和重叠；输出时间区间，不识别字幕文字。
+使用人工校对 ASS 和对应音频或视频音轨，训练 AegiNext 的自动打轴与时间线吸附模型。模型学习样本原有的制作时间轴，保留断句、留白和重叠；输出时间区间，不识别字幕文字。
 
 当前可用模型：**2026.10.25.14，已接受**。模型目录为 `artifacts/model/`，上一版本保存在 `artifacts/model.previous/`。支持 Windows x64 和 macOS Apple Silicon。
 
@@ -38,7 +38,7 @@ Python 环境、下载、包缓存和临时文件分别放在项目的 `.venv/`�
 
 ## 2. 添加已校样本
 
-准备一个视频和它对应的已校 ASS，可以先放进 `data/incoming/`。推荐通过登记命令导入，让工具完成复制、统一命名、哈希和清单更新。
+准备一份视频或音频（MP4、MKV、MOV、M4V、M4A、MP3、WAV、FLAC）和对应的已校 ASS，可以先放进 `data/incoming/`。推荐通过登记命令导入，让工具完成复制、统一命名、哈希和清单更新。
 
 ### 通过导入 Skill 添加
 
@@ -53,34 +53,60 @@ Skill 调用同一个 `AddSample`，不会自动启动训练。只校对了部�
 
 成员获取包含 `.agents/skills/` 的完整项目后即可使用。Codex 会自动检测 Skill 变更；若列表没有刷新，重启 Codex。只有需要在多个项目中共用时，才另行安装到用户级的 `~/.agents/skills/`。
 
-### 通过 Terminal.Gui 工具添加
+### 桌面、终端和命令行
 
-需要额外安装 **.NET 10 SDK**。在交互式终端中运行：
-
-```powershell
-pwsh ./scripts/sample-import.ps1
-
-# 也可以先填入文件路径，再在表单中确认覆盖范围并执行导入。
-pwsh ./scripts/sample-import.ps1 `
-  -Video 'data/incoming/片段.mp4' -Ass 'data/incoming/片段.ass'
-```
-
-终端界面提供文件选择、视频与 ASS 路径、标题、讲话/演唱类型、全片或部分已校声明、修订选项，以及实时日志与取消。选择单个文件时，会查找同目录唯一同名的配对文件。覆盖范围默认未声明，明确选择后才能导入。
-
-也可以粘贴路径；将文件拖入终端时，由终端把路径写入当前输入框。它是终端工具，需要在 Terminal、iTerm2 或 Windows Terminal 等终端内运行。
+安装 **.NET 10 SDK**，从项目根目录运行。第一条命令构建两个应用，第二条启动 Avalonia 桌面，第三条打开 Terminal.Gui 终端，第四条显示非交互命令帮助。
 
 ```powershell
-# 只构建。
-pwsh ./scripts/sample-import.ps1 Build
-
-# 发布给已安装 .NET 10 Runtime 的成员，不附带整个运行时。
-pwsh ./scripts/sample-import.ps1 Publish -RuntimeIdentifier win-x64
-pwsh ./scripts/sample-import.ps1 Publish -RuntimeIdentifier osx-arm64
+pwsh ./tools.ps1 Build -Target All
+pwsh ./tools.ps1
+pwsh ./tools.ps1 Run -Target Cli
+pwsh ./tools.ps1 Run -Target Cli -ToolArgs --help
 ```
 
-发布目录为 `artifacts/tools/sample-import/<平台>/build-<ID>/`。在终端启动其中的 `koumori-sample-import.exe`（Windows）或 `./koumori-sample-import`（macOS）；工具位于项目外时，加 `--project <项目根目录>`。成员仍需具有本项目和前面的 PowerShell、uv、FFmpeg 环境，日志写入项目内的 `artifacts/sample-import/logs/`。打包目标只提供 Windows x64 与 macOS Apple Silicon。
+[解决方案](tools/AegiNext.Koumori.Tools.sln) 中的 Desktop 和 Cli 共用 Core。两端都调用项目的 PowerShell 和 Python 工作流。打开应用只读取当前素材、报告和任务。训练和安装分别执行。
 
-下面的命令行方式也可以直接使用。
+1. **导入素材**。选择媒体和已校 ASS。单独选择一个文件时，工具会寻找同目录唯一同名的配对文件。确认全片已校或提供区间 JSON。成片、单独音频和视频内的指定音轨都能登记。音轨索引使用 `ffprobe` 的绝对流编号，留空时新素材使用首条音轨。ASS 仍引用旧文件时，先确认所选媒体与字幕轴一致，再勾选替代原引用。此选项不会重排字幕。
+2. **映射模板**。扫描字幕，按样式、角色名字段和特效字段核对示例与数量。未映射的组合默认待复核。选中组合，填写训练角色、语言、人声类型及用途，点击「写入草稿」，再点「保存到本机」。选择「另存为」可以导出 JSON。两端都会显示匹配结果和待配对译文。
+3. **素材分析**。创建新版本。可在「任务与日志」查看文件核对、媒体检查、字幕分析和累计待复核行数。报告支持按标题、字幕路径和校对状态筛选。选中素材可检查具体问题、载入复核并修订。修订需显式允许更新和声明校对范围。重新分析时使用新版本。
+4. **准备与训练**。在当前报告点击「为此版本准备特征」，再在训练页选择已准备版本、训练设备和参数。工程登记基准后，默认显示「基准增量训练」。也可分别提取上下文、训练声学或上下文模型。「完整流程从头训练」从新的分析版本开始。查看结果时区分选模指标、基准指标与验收状态。
+5. **任务管理**。两个应用共用工作区写锁和任务记录。从另一终端执行 `jobs`、`logs <id> --lines 200`、`cancel <id>` 可查询、读取和请求取消。导入在当前表单内显示日志和取消入口。等待本地任务结束或取消后再关闭客户端。训练仅导出候选，安装仍走第 5 节的独立验收流程。
+
+下面的命令示范逐步执行。请按实际样式修改[示例模板](docs/mapping.example.json)，检查预览，只有全片都校对过时才传 `--fully-checked`。命令行将结果 JSON 写入标准输出，运行日志写入标准错误。查看日志的命令直接输出文本。
+
+```powershell
+pwsh ./tools.ps1 -Target Cli -ToolArgs workspace
+pwsh ./tools.ps1 -Target Cli -ToolArgs profiles --ass data/incoming/song.ass
+pwsh ./tools.ps1 -Target Cli -ToolArgs preview --ass data/incoming/song.ass --mapping-profile docs/mapping.example.json
+pwsh ./tools.ps1 -Target Cli -ToolArgs import --media data/incoming/song.m4a --ass data/incoming/song.ass --title Song --mapping-profile docs/mapping.example.json --fully-checked
+pwsh ./tools.ps1 -Target Cli -ToolArgs analyze --version trial-01
+pwsh ./tools.ps1 -Target Cli -ToolArgs report trial-01
+pwsh ./tools.ps1 -Target Cli -ToolArgs prepare --version trial-01
+pwsh ./tools.ps1 -Target Cli -ToolArgs train --version trial-01 --device auto --epochs 80 --seeds 17,29,43
+pwsh ./tools.ps1 -Target Cli -ToolArgs run-report trial-01
+```
+
+脚本的 `Build -Target All` 用于编译应用。CLI 子命令 `build --version <新版本>` 会实际执行完整训练。分步处理可用 `context --version trial-01` 和 `train-context --base-version trial-01 --version trial-01-context`。终端导入旧入口 `pwsh ./scripts/sample-import.ps1` 仍可用。使用 `Publish -RuntimeIdentifier win-x64` 或 `osx-arm64` 可发布依赖 .NET 10 Runtime 的 `AegiNext.Koumori.Tools.Cli`。从仓库外启动可执行文件时传 `--project <项目根目录>`。
+
+### 本机模板与训练基准
+
+「保存到本机」写入 `data/mappings/`，工程可共享的模板放在 `configs/mappings/`。两端递归读取 JSON。选择字幕后优先使用手动指定的模板，其次使用与 ASS 哈希匹配并通过校验的登记快照。新素材只有在具体样式覆盖过半、至少含一条主行、无规则冲突时才能自动选中。依次比较明确匹配行数、规则具体程度和匹配组合数。并列或证据过少时需手选。只有通配符命中时不会自动套用。已登记素材保持原有标注，更新时需显式选择修订。
+
+`data/quarantine.json` 按完整媒体 SHA-256 隔离错版样本，登记和原件仍保留。可在 `data/training-sources.json` 指定必须加入训练集的媒体，划分时会纳入整个同源组。隔离变化或划分不符时需重新准备特征。两个文件和 `data/generation.json` 均为本机配置，格式见[基准与同源审计](docs/generation-refinement.zh-CN.md)。
+
+训练前先执行 `check-baseline`。它核验已验收包、模型来源、旧语料哈希和新数据划分。检查通过后可分别提取上下文和启动增量训练。桌面版缺少上下文时，第一次点击「先提取上下文」只会准备上下文，完成后需另行点击「开始增量训练」。`train` 和 `build` 分别用于从头训练声学模型及执行从头训练的完整流程。
+
+```powershell
+pwsh ./tools.ps1 -Target Cli -ToolArgs check-baseline --version trial-01
+pwsh ./tools.ps1 -Target Cli -ToolArgs context --version trial-01
+pwsh ./tools.ps1 -Target Cli -ToolArgs refine --version trial-01 --device auto --context-epochs 12
+```
+
+### 标注规则与试听分段
+
+- 模板中 `style` 精确匹配，`*` 表示任意样式。`actor` 和 `effect` 省略或为 `null` 表示任意值，空字符串只匹配空字段。桌面编辑时用 `*` 表示任意值。精确字段更多的规则优先，同优先级标注不一致会列为冲突。
+- `primary` 产生训练目标，`translation` 关联同角色同时段的主行，`ignore` 排除非人声行，`pending` 留待复核。人声类型为 `speech`、`singing` 或 `unknown`。模板优先于整片类型。登记时保存模板快照，后续编辑模板不会改变历史登记。未映射、冲突、待复核或不能配对的译文会遮蔽相关区间，防止将漏标语音用作静音。没有模板的旧流程保留原有类型声明和样式判断。
+- 训练在准备阶段从原件和已登记的标注生成区间。若要试听，在素材库选中素材，点击「导出所选分段」。也可用 `pwsh ./tools.ps1 -Target Cli -ToolArgs export --version clips-01 --source-media <登记媒体路径或哈希>`。省略 `--source-media` 会导出全库。新目录中的 `singing`、`multi`、`ordinary` 分别保存演唱、多人联动和普通对白的 WAV 与 ASS。演唱优先，已标注的不同角色轮流发言也属于多人。重叠发言共享一段音频，保留各自的字幕行。`segments.json` 记录原始时间、采样位置和来源。导出文件无需再次导入。
 
 ### 整段已经校对
 
@@ -93,21 +119,21 @@ pwsh ./scripts/koumori.ps1 AddSample `
   -FullyChecked
 ```
 
-`-Domain speech` 表示讲话，演唱使用 `singing`。两者混合可填 `mixed`，不确定可省略，工具保留逐句样式推断；明确指定 `speech` 或 `singing` 会用于该录音的训练标签。
+未提供模板时，`-Domain speech` 表示讲话，演唱使用 `singing`。两者混合可填 `mixed`，不确定可省略，工具保留逐句样式推断；明确指定 `speech` 或 `singing` 会用于该录音的训练标签。
 
 工具会生成下面的一一对应结构，原输入文件保留：
 
 ```text
 data/source/nano/片段标题/
-  nano_<视频SHA256前12位>.mp4
-  nano_<视频SHA256前12位>.ass
+  nano_<媒体SHA256前12位>.mp4
+  nano_<媒体SHA256前12位>.ass
 ```
 
-同时更新 `data/source-manifest.json`，保留源 ASS、文件身份与覆盖范围。ASS 中的媒体引用会更新为新文件名，字幕事件和时间轴保持原样。重复导入同一内容会复用，不会多收一份视频。
+同时更新 `data/source-manifest.json`，保留源 ASS、文件身份与覆盖范围。ASS 中的媒体引用会更新为新文件名，字幕事件和时间轴保持原样。重复导入同一内容会复用，不会多收一份媒体。
 
 ### 只有部分区间已经校对
 
-把已校区间保存为 JSON，单位为秒。区间必须位于视频实际时长内：
+把已校区间保存为 JSON，单位为秒。区间必须位于媒体实际时长内。
 
 ```json
 [
@@ -131,7 +157,7 @@ pwsh ./scripts/koumori.ps1 AddSample `
 
 ### 修订已有 ASS
 
-对同一个视频提供新版 ASS，并加 `-ReplaceAss`；仍需明确已校覆盖。旧稿、旧覆盖和来源记录会归档。
+对同一个媒体提供新版 ASS，并加 `-ReplaceAss`；仍需明确已校覆盖。旧稿、旧覆盖和来源记录会归档。
 
 ```powershell
 pwsh ./scripts/koumori.ps1 AddSample `
@@ -164,7 +190,7 @@ pwsh ./scripts/koumori.ps1 Build -Version $version
 `Analyze` 可以检查少量样本，不会划分集合或提取音轨。`Build` 会依次完成：
 
 1. 检查源文件和已校覆盖。
-2. 提取对齐视频零点的 16 kHz 单声道音轨，执行同源指纹审计，再划分训练、校验、测试集。
+2. 提取对齐媒体零点的 16 kHz 单声道音轨，执行同源指纹审计，再划分训练、校验、测试集。
 3. 计算语谱能量、波形能量和谱变化特征；归一化统计仅来自训练集。
 4. 用真实训练窗口做 100 步容量检查，然后训练多个种子，按校验集选择基础模型并导出候选。
 5. 准备经过验证的 Whisper-small 编码器，为 train/validation 提取上下文。
@@ -242,12 +268,14 @@ AegiNext 设置中的模型目录固定为本项目的 **`artifacts/model/`**，
 | 路径 | 内容 |
 | --- | --- |
 | `configs/corpus.json` | 源路径、来源分组与划分参数 |
-| `data/source/nano/` | 已登记、同名配对的视频和 ASS |
+| `data/source/nano/` | 已登记、同名配对的媒体和 ASS |
 | `data/source-manifest.json` | 配对、哈希、来源与已校/未知范围 |
 | `data/source-provenance/` | 导入原稿和修订的可追溯副本 |
 | `.agents/skills/aeginext-koumori-import/` | 随项目自动发现的样本导入 Skill |
-| `tools/Koumori.SampleImport/` | Terminal.Gui 终端导入工具 |
-| `artifacts/sample-import/logs/` | 终端工具的导入日志 |
+| `tools/AegiNext.Koumori.Tools.sln` | 训练管理工具、共享核心和测试 |
+| `artifacts/workflow/jobs/` | 工作区任务记录和日志 |
+| `artifacts/segments/<版本>/` | 分组试听片段和原时间索引 |
+| `artifacts/sample-import/logs/` | 桌面和终端的导入日志 |
 | `artifacts/tools/sample-import/` | Windows x64 / macOS arm64 终端发布产物 |
 | `artifacts/analyses/<版本>/` | 快速数据分析报告 |
 | `artifacts/corpora/<版本>/` | 完整数据审计、划分清单和对齐 PCM |

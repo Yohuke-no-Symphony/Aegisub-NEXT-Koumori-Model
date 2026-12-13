@@ -1,0 +1,15 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:AegiNext.Koumori.Tools.Desktop.ViewModels"
+             x:Class="AegiNext.Koumori.Tools.Desktop.Views.RunSummary" x:DataType="vm:ShellViewModel">
+  <Border Classes="card">
+    <StackPanel Spacing="16">
+      <Grid ColumnDefinitions="*,Auto">
+        <TextBlock Classes="heading" Text="训练结果" />
+        <ComboBox Grid.Column="1" MinWidth="250" ItemsSource="{Binding Snapshot.Runs}" SelectedItem="{Binding RunVersion}"
+                  PlaceholderText="暂无训练版本" />
+      </Grid>
+      <TextBlock Text="{Binding Metrics}" Foreground="#C3D0E0" TextWrapping="Wrap" />
+    </StackPanel>
+  </Border>
+</UserControl>

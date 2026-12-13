@@ -1,0 +1,103 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:views="using:AegiNext.Koumori.Tools.Desktop.Views"
+             xmlns:vm="using:AegiNext.Koumori.Tools.Desktop.ViewModels"
+             x:Class="AegiNext.Koumori.Tools.Desktop.Views.TrainingPage" x:DataType="vm:ShellViewModel">
+  <ScrollViewer>
+    <StackPanel Spacing="18">
+      <Border Classes="card">
+        <StackPanel Spacing="18">
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
+            <StackPanel Orientation="Horizontal" Spacing="18">
+              <TextBlock Classes="heading" Text="训练设置" />
+              <TextBlock Classes="subtle cell" Text="{Binding ModelVersion, StringFormat='已安装  {0}'}" />
+            </StackPanel>
+            <ComboBox Grid.Column="1" Width="220" ItemsSource="{Binding Stages}" SelectedItem="{Binding Stage}">
+              <ComboBox.ItemTemplate>
+                <DataTemplate x:DataType="vm:TrainingStage">
+                  <TextBlock Text="{Binding Title}" />
+                </DataTemplate>
+              </ComboBox.ItemTemplate>
+            </ComboBox>
+          </Grid>
+          <TextBlock Classes="subtle" Text="{Binding Stage.Description}" TextWrapping="Wrap" />
+          <Grid ColumnDefinitions="*,*" ColumnSpacing="20">
+            <StackPanel Spacing="7">
+              <TextBlock Classes="subtle" Text="目标版本" IsVisible="{Binding !Refining}" />
+              <TextBlock Classes="subtle" Text="登记基准" IsVisible="{Binding Refining}" />
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8" IsVisible="{Binding Refining}">
+                <TextBox Text="{Binding Snapshot.BaselineVersion, Mode=OneWay}" IsReadOnly="True" PlaceholderText="未登记" />
+                <Button Grid.Column="1" Content="检查基准" Command="{Binding CheckBaselineCommand}" IsEnabled="{Binding CanStart}" />
+              </Grid>
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8" IsVisible="{Binding !Refining}">
+                <TextBox Text="{Binding Version}" />
+                <Button Grid.Column="1" Command="{Binding NewVersionCommand}" Content="新版本" />
+              </Grid>
+            </StackPanel>
+            <StackPanel Grid.Column="1" Spacing="7">
+              <TextBlock Classes="subtle" IsVisible="{Binding !NeedsBase}" Text="已准备特征" />
+              <TextBlock Classes="subtle" IsVisible="{Binding NeedsBase}" Text="基础模型版本" />
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                <ComboBox ItemsSource="{Binding TrainingInputs}" SelectedItem="{Binding PreparedVersion}" PlaceholderText="暂无已准备版本" />
+                <Button Grid.Column="1" Content="使用版本" Command="{Binding UsePreparedCommand}" IsVisible="{Binding !Refining}" />
+              </Grid>
+            </StackPanel>
+          </Grid>
+          <Border Classes="line" />
+          <Grid ColumnDefinitions="*,*,*,*" ColumnSpacing="14" IsVisible="{Binding UsesDevice}">
+            <StackPanel Spacing="7">
+              <TextBlock Classes="subtle" Text="设备" />
+              <ComboBox ItemsSource="{Binding Devices}" SelectedItem="{Binding Device}" />
+            </StackPanel>
+            <StackPanel Grid.Column="1" Spacing="7" IsVisible="{Binding UsesBatchSize}">
+              <TextBlock Classes="subtle" Text="批大小" />
+              <NumericUpDown Minimum="1" Maximum="1024" Value="{Binding BatchSize, Mode=TwoWay}" FormatString="0" />
+            </StackPanel>
+            <StackPanel Grid.Column="2" Spacing="7" IsVisible="{Binding BaseOptions}">
+              <TextBlock Classes="subtle" Text="训练轮数" />
+              <NumericUpDown Minimum="1" Maximum="10000" Value="{Binding Epochs, Mode=TwoWay}" FormatString="0" />
+            </StackPanel>
+            <StackPanel Grid.Column="3" Spacing="7" IsVisible="{Binding BaseOptions}">
+              <TextBlock Classes="subtle" Text="早停耐心值" />
+              <NumericUpDown Minimum="1" Maximum="10000" Value="{Binding Patience, Mode=TwoWay}" FormatString="0" />
+            </StackPanel>
+            <StackPanel Grid.Column="1" Spacing="7" IsVisible="{Binding Refining}">
+              <TextBlock Classes="subtle" Text="每组训练轮数" />
+              <NumericUpDown Minimum="1" Maximum="12" Value="{Binding RefinementEpochs, Mode=TwoWay}" FormatString="0" />
+            </StackPanel>
+            <StackPanel Grid.Column="2" Grid.ColumnSpan="2" Spacing="7" IsVisible="{Binding Refining}">
+              <TextBlock Classes="subtle" Text="增量结果版本" />
+              <TextBlock Classes="cell" Text="{Binding PreparedVersion, StringFormat='{}{0}-generation'}" IsVisible="{Binding PreparedVersion, Converter={x:Static ObjectConverters.IsNotNull}}" />
+            </StackPanel>
+            <StackPanel Grid.Column="2" Spacing="7" IsVisible="{Binding NeedsBase}">
+              <TextBlock Classes="subtle" Text="上下文轮数" />
+              <NumericUpDown Minimum="1" Maximum="10000" Value="{Binding ContextEpochs, Mode=TwoWay}" FormatString="0" />
+            </StackPanel>
+          </Grid>
+          <Grid ColumnDefinitions="3*,*" ColumnSpacing="14" IsVisible="{Binding BaseOptions}">
+            <StackPanel Spacing="7">
+              <TextBlock Classes="subtle" Text="随机种子" />
+              <TextBox Text="{Binding Seeds}" PlaceholderText="17,29,43" />
+            </StackPanel>
+            <StackPanel Grid.Column="1" Spacing="7" IsVisible="{Binding ContextOptions}">
+              <TextBlock Classes="subtle" Text="上下文轮数" />
+              <NumericUpDown Minimum="1" Maximum="10000" Value="{Binding ContextEpochs, Mode=TwoWay}" FormatString="0" />
+            </StackPanel>
+          </Grid>
+          <StackPanel Spacing="7" IsVisible="{Binding UsesEncoder}">
+            <TextBlock Classes="subtle" Text="编码器目录" />
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+              <TextBox Text="{Binding EncoderPackage}" PlaceholderText="留空使用项目默认编码器" />
+              <views:FileButton Grid.Column="1" Tag="encoder" Content="选择目录" />
+            </Grid>
+          </StackPanel>
+          <Grid ColumnDefinitions="*,Auto">
+            <Button Classes="link" Command="{Binding NavigateCommand}" CommandParameter="analysis" Content="前往素材分析与特征准备" />
+            <Button Grid.Column="1" Classes="primary" Command="{Binding TrainCommand}" Content="{Binding StartLabel}" IsEnabled="{Binding CanStart}" />
+          </Grid>
+        </StackPanel>
+      </Border>
+      <views:RunSummary />
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

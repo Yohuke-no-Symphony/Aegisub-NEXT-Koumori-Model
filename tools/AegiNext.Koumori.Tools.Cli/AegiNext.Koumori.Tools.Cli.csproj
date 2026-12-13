@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>AegiNext.Koumori.Tools.Cli</AssemblyName>
+    <RootNamespace>AegiNext.Koumori.Tools.Cli</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Terminal.Gui" />
+    <ProjectReference Include="../AegiNext.Koumori.Tools.Core/AegiNext.Koumori.Tools.Core.csproj" />
+  </ItemGroup>
+</Project>
