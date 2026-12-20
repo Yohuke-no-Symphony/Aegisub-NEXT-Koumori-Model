@@ -300,6 +300,19 @@ AegiNext 设置中的模型目录固定为本项目的 **`artifacts/model/`**，
 | `artifacts/model.previous/` | 上一模型 |
 | `artifacts/models/<版本>/` | 已归档的不可变模型版本 |
 
+## Apple Neural Engine 编码器候选
+
+在安装了 Xcode 和固定 Whisper 编码器依赖的 macOS 上，可以用经过验证的 Whisper-small 检查点直接导出紧凑的 Core ML 程序。模型保持 Float32 的 `mel` `[1,80,3000]` 输入和 `hidden` `[1,1500,768]` 输出，内部采用 FP16 计算，并可指定保留 FP32 的算子。单独安装导出所需的 Core ML 依赖即可。
+
+```sh
+uv pip install --target .cache/coreml-export --python .venv/bin/python coremltools==9.0
+.venv/bin/python -c 'import sys; sys.path.append(".cache/coreml-export"); from koumori.ml.coreml_native_export import main; main()' \
+  --package artifacts/model --checkpoint .cache/whisper/small.pt \
+  --output artifacts/models/mobile-acceleration-2026.10.25.14/coreml-native --preserve-op layer_norm
+```
+
+导出程序会验证基础图和检查点、编译适用于 iOS 26.0 的模型，并在 `variant.json` 中记录 `encoder.mlmodelc` 的逐文件校验值。候选目录的 `validationStatus` 为 `candidate`，通过数值和完整音频质量对照以及实际设备的性能验证后才可用于正式发布。
+
 ## 进阶命令与说明
 
 所有任务支持 `-WhatIf` 预览。更多底层命令可以通过 PowerShell 本地环境入口运行：

@@ -300,6 +300,19 @@ With the model enabled, opening a project with audio starts analysis in the back
 | `artifacts/model.previous/` | Previous model |
 | `artifacts/models/<version>/` | Archived, immutable model versions |
 
+## Apple Neural Engine encoder candidates
+
+On macOS with Xcode and the pinned Whisper encoder dependencies installed, build a compact Core ML program directly from the verified Whisper-small checkpoint. The model keeps Float32 input `mel` `[1,80,3000]` and output `hidden` `[1,1500,768]`, with FP16 computation and optional FP32 operators. Install the export-only Core ML dependency separately from the training environment.
+
+```sh
+uv pip install --target .cache/coreml-export --python .venv/bin/python coremltools==9.0
+.venv/bin/python -c 'import sys; sys.path.append(".cache/coreml-export"); from koumori.ml.coreml_native_export import main; main()' \
+  --package artifacts/model --checkpoint .cache/whisper/small.pt \
+  --output artifacts/models/mobile-acceleration-2026.10.25.14/coreml-native --preserve-op layer_norm
+```
+
+The exporter verifies the base graph and checkpoint, compiles for iOS 26.0 and records the checksum of every file in `encoder.mlmodelc` in `variant.json`. Exported directories have `validationStatus: candidate` until numerical and complete-audio quality comparisons and device performance measurements qualify them for deployment.
+
 ## Advanced commands and notes
 
 Use `-WhatIf` to preview tasks. Run lower-level commands through the local PowerShell environment wrapper.
