@@ -313,6 +313,15 @@ uv pip install --target .cache/coreml-export --python .venv/bin/python coremltoo
 
 导出程序会验证基础图和检查点、编译适用于 iOS 26.0 的模型，并在 `variant.json` 中记录 `encoder.mlmodelc` 的逐文件校验值。候选目录的 `validationStatus` 为 `candidate`，通过数值和完整音频质量对照以及实际设备的性能验证后才可用于正式发布。
 
+在同一导出环境中运行完整录音的 CPU 基准对照。可以多次指定 `--audio` 添加录音，并指定 `--recordings-index` 和 `--segments-index` 比较人工校对的边界。`--profile` 会记录当前 Mac 的 Core ML 计算计划中首选的计算设备和估计开销。
+
+```sh
+.venv/bin/python -c 'import sys; sys.path.append(".cache/coreml-export"); from koumori.ml.acceleration_validation import main; main()' \
+  --package artifacts/model --variant artifacts/models/mobile-acceleration-2026.10.25.14/coreml-native \
+  --audio /path/to/audio.wav --provider coreml-native --cache .cache/coreml-validation --profile \
+  --report artifacts/models/mobile-acceleration-2026.10.25.14/coreml-native-regression.json
+```
+
 ## 进阶命令与说明
 
 所有任务支持 `-WhatIf` 预览。更多底层命令可以通过 PowerShell 本地环境入口运行：

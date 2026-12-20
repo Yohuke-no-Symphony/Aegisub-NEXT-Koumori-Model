@@ -11,6 +11,7 @@ import numpy as np
 import onnxruntime as ort
 import torch
 
+from .coreml_native_export import compiled_encoder_digest
 from .data import read_audio
 from .end_head_export import _session
 from .evaluate import raw_snap_metrics, snap_metrics
@@ -79,19 +80,53 @@ def _candidate_session(path: Path, provider: str, cache: Path, profiling: bool) 
     return ort.InferenceSession(str(path), sess_options=options, providers=providers)
 
 
+def _verify_variant_files(path: Path, identity: dict) -> None:
+    if path.is_symlink():
+        raise ValueError("Encoder variant must not be a symbolic link.")
+    if identity.get("backend") == "coreml-native":
+        digest, files = compiled_encoder_digest(path)
+        if files != identity.get("files"):
+            raise ValueError("Compiled encoder files do not match the variant manifest.")
+    else:
+        digest = file_hash(path)
+    if digest != identity["encoderSha256"]:
+        raise ValueError("Encoder variant checksum mismatch.")
+
+
+def _native_compute_plan(path: Path, ct) -> dict:
+    plan = ct.models.compute_plan.MLComputePlan.load_from_path(str(path), ct.ComputeUnit.CPU_AND_NE)
+    operations = {}
+    costs = {}
+    for operation in plan.model_structure.program.functions["main"].block.operations:
+        usage = plan.get_compute_device_usage_for_mlprogram_operation(operation)
+        if usage is None:
+            continue
+        device = type(usage.preferred_compute_device).__name__
+        operations[device] = operations.get(device, 0) + 1
+        cost = plan.get_estimated_cost_for_mlprogram_operation(operation)
+        if cost is not None:
+            costs[device] = costs.get(device, 0.0) + float(cost.weight)
+    return {"preferredOperationCounts": operations, "estimatedCostWeights": costs}
+
+
 def compare_encoder_variant(package: Path, variant: Path, audio_paths: list[Path], *, provider: str,
                             cache: Path, segments: Path | None = None, recordings: Path | None = None,
                             profiling: bool = False) -> dict:
     manifest, hashes = _package_snapshot(package, True)
-    identity = json.loads((variant / "variant.json").read_text())
+    identity_path = variant / "variant.json"
+    identity_bytes = identity_path.read_bytes()
+    identity = json.loads(identity_bytes)
     if (identity.get("baseModelId") != manifest["modelId"]
             or identity.get("baseEncoderSha256") != manifest["encoderSha256"]):
         raise ValueError("Encoder variant does not correspond to this base model.")
     variant_name = identity["encoderFile"]
     model_path = variant / variant_name
-    if (Path(variant_name).name != variant_name or model_path.is_symlink()
-            or file_hash(model_path) != identity["encoderSha256"]):
-        raise ValueError("Encoder variant checksum mismatch.")
+    if Path(variant_name).name != variant_name:
+        raise ValueError("Invalid encoder variant file name.")
+    native = identity.get("backend") == "coreml-native"
+    if native != (provider == "coreml-native"):
+        raise ValueError("A compiled Core ML encoder requires the coreml-native provider.")
+    _verify_variant_files(model_path, identity)
     if not audio_paths:
         raise ValueError("At least one complete audio recording is required.")
     labels_by_id = {}
@@ -112,14 +147,42 @@ def compare_encoder_variant(package: Path, variant: Path, audio_paths: list[Path
     started = time.perf_counter()
     baseline = create_encoder_session(package / manifest["encoderFile"], 4)
     cpu_init = time.perf_counter() - started
-    started = time.perf_counter()
-    candidate = _candidate_session(model_path, provider, cache, profiling)
-    candidate_init = time.perf_counter() - started
-    expected = [([1, 80, 3000], "tensor(float)"), ([1, 1500, 768], "tensor(float)")]
-    actual = [(info.shape, info.type) for info in (*candidate.get_inputs(), *candidate.get_outputs())]
-    if actual != expected:
-        raise ValueError("Variant did not preserve the runtime encoder tensors.")
-    print(f"Candidate session ready ({candidate_init:.3f}s): {candidate.get_providers()}", flush=True)
+    input_name, output_name = manifest["encoderInputName"], manifest["encoderOutputName"]
+
+    def run_baseline(mel):
+        return baseline.run([output_name], {input_name: mel})[0]
+
+    compute_plan = None
+    if native:
+        try:
+            import coremltools as ct
+        except ImportError as error:
+            raise RuntimeError("Install optional coremltools==9.0 to validate a native Core ML encoder.") from error
+
+        started = time.perf_counter()
+        candidate = ct.models.CompiledMLModel(str(model_path.resolve()), compute_units=ct.ComputeUnit.CPU_AND_NE)
+        candidate_init = time.perf_counter() - started
+
+        def run_candidate(mel):
+            return candidate.predict({input_name: mel})[output_name]
+
+        actual_providers = ["CoreMLNative"]
+        if profiling:
+            compute_plan = _native_compute_plan(model_path.resolve(), ct)
+    else:
+        started = time.perf_counter()
+        candidate = _candidate_session(model_path, provider, cache, profiling)
+        candidate_init = time.perf_counter() - started
+        expected = [([1, 80, 3000], "tensor(float)"), ([1, 1500, 768], "tensor(float)")]
+        actual = [(info.shape, info.type) for info in (*candidate.get_inputs(), *candidate.get_outputs())]
+        if actual != expected:
+            raise ValueError("Variant did not preserve the runtime encoder tensors.")
+
+        def run_candidate(mel):
+            return candidate.run([output_name], {input_name: mel})[0]
+
+        actual_providers = candidate.get_providers()
+    print(f"Candidate session ready ({candidate_init:.3f}s): {actual_providers}", flush=True)
     heads = [_session(package / manifest[key], manifest["slots"]) for key in ("modelFile", "snapModelFile")]
     frontend = json.loads((package / manifest["frontendFile"]).read_text())
     decoder = json.loads((package / manifest["decoderFile"]).read_text())
@@ -142,10 +205,12 @@ def compare_encoder_variant(package: Path, variant: Path, audio_paths: list[Path
             mel = extract_log_mel(canonical_chunk(audio, begin), definition).numpy()
             features = context_window(local, begin, frontend)[None]
             contexts = []
-            for index, encoder in enumerate((baseline, candidate)):
+            for index, encode in enumerate((run_baseline, run_candidate)):
                 started = time.perf_counter()
-                hidden = encoder.run([manifest["encoderOutputName"]], {manifest["encoderInputName"]: mel})[0]
+                hidden = encode(mel)
                 timings[index].append(time.perf_counter() - started)
+                if hidden.dtype != np.float32 or hidden.shape != (1, 1500, 768) or not np.isfinite(hidden).all():
+                    raise ValueError("Encoder did not return a finite Float32 hidden tensor.")
                 contexts.append(select_context(hidden))
             difference = np.abs(contexts[0] - contexts[1])
             maximum_context = max(maximum_context, float(difference.max()))
@@ -188,12 +253,15 @@ def compare_encoder_variant(package: Path, variant: Path, audio_paths: list[Path
               f"CPU {result['timing']['cpuTotalSeconds']:.2f}s, candidate {result['timing']['candidateTotalSeconds']:.2f}s, "
               f"segment parity {result['comparison']['segmentCoordinatesIdentical']}", flush=True)
 
-    if _package_snapshot(package, True)[1] != hashes or file_hash(model_path) != identity["encoderSha256"]:
+    if _package_snapshot(package, True)[1] != hashes or identity_path.read_bytes() != identity_bytes:
         raise ValueError("Encoder package changed during validation.")
+    _verify_variant_files(model_path, identity)
     return {"schemaVersion": 1, "modelId": manifest["modelId"], "variant": identity,
-            "provider": provider, "actualProviders": candidate.get_providers(),
+            "provider": provider, "actualProviders": actual_providers,
             "cpuSessionSeconds": cpu_init, "candidateSessionSeconds": candidate_init,
-            "profile": candidate.end_profiling() if profiling else None, "recordings": records,
+            "profile": candidate.end_profiling() if profiling and not native else None,
+            "coremlComputeUnits": "CPUAndNeuralEngine" if native else None, "computePlan": compute_plan,
+            "recordings": records,
             "scope": "paired_numerical_and_audio_regression", "independentReleaseAcceptance": False}
 
 
@@ -202,7 +270,7 @@ def main() -> None:
     parser.add_argument("--package", type=Path, required=True)
     parser.add_argument("--variant", type=Path, required=True)
     parser.add_argument("--audio", type=Path, action="append", required=True)
-    parser.add_argument("--provider", choices=("cpu", "coreml"), required=True)
+    parser.add_argument("--provider", choices=("cpu", "coreml", "coreml-native"), required=True)
     parser.add_argument("--cache", type=Path, required=True)
     parser.add_argument("--report", type=Path, required=True)
     parser.add_argument("--segments-index", type=Path)

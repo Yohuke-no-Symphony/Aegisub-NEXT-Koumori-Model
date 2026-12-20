@@ -313,6 +313,15 @@ uv pip install --target .cache/coreml-export --python .venv/bin/python coremltoo
 
 The exporter verifies the base graph and checkpoint, compiles for iOS 26.0 and records the checksum of every file in `encoder.mlmodelc` in `variant.json`. Exported directories have `validationStatus: candidate` until numerical and complete-audio quality comparisons and device performance measurements qualify them for deployment.
 
+Use the same export environment to compare complete recordings against the frozen CPU package. Repeat `--audio` for additional recordings and pass `--recordings-index` and `--segments-index` to compare human-reviewed boundaries. `--profile` includes Core ML's preferred compute device assignments and estimated costs on the current Mac.
+
+```sh
+.venv/bin/python -c 'import sys; sys.path.append(".cache/coreml-export"); from koumori.ml.acceleration_validation import main; main()' \
+  --package artifacts/model --variant artifacts/models/mobile-acceleration-2026.10.25.14/coreml-native \
+  --audio /path/to/audio.wav --provider coreml-native --cache .cache/coreml-validation --profile \
+  --report artifacts/models/mobile-acceleration-2026.10.25.14/coreml-native-regression.json
+```
+
 ## Advanced commands and notes
 
 Use `-WhatIf` to preview tasks. Run lower-level commands through the local PowerShell environment wrapper.
