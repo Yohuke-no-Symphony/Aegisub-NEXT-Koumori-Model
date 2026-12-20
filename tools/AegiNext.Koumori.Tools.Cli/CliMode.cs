@@ -14,5 +14,7 @@ internal enum CliMode
     Jobs,
     Logs,
     Cancel,
-    Workflow
+    Workflow,
+    PhraseList,
+    PhraseReview
 }

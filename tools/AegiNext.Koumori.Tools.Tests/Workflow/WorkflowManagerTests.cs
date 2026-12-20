@@ -17,6 +17,132 @@ public sealed class WorkflowManagerTests : IDisposable
     }
 
     [Fact]
+    public void BoundaryCompletionReportsOnlyTheWorkPerformed()
+    {
+        var audit = new WorkflowProgress(new(WorkflowStage.BoundaryAudit, "v"));
+        audit.Parse("""{"status":"audited"}""");
+        Assert.Contains("审计", audit.Completion);
+        Assert.DoesNotContain("训练", audit.Completion);
+        var evaluate = new WorkflowProgress(new(WorkflowStage.BoundaryEvaluate, "v"));
+        evaluate.Parse("""{"status":"parent_retained","recomputed":true}""");
+        Assert.Contains("重算", evaluate.Completion);
+        Assert.Contains("保留原父模型", evaluate.Completion);
+        Assert.DoesNotContain("训练", evaluate.Completion);
+        var training = new WorkflowProgress(new(WorkflowStage.BoundaryTrain, "v"));
+        training.Parse("""{"status":"validation_candidate"}""");
+        Assert.Contains("实验", training.Completion);
+        Assert.Contains("未安装", training.Completion);
+        Assert.DoesNotContain("重算", training.Completion);
+    }
+
+    [Fact]
+    public void RankingUsesTheActualWorkerStagesAndNeverClaimsAnInstallation()
+    {
+        var training = new WorkflowProgress(new(WorkflowStage.RankTrain, "v"));
+        Assert.Contains("65", training.Parse("Reading 65 frozen training recordings", true)?.Message);
+        Assert.Contains("29", training.Parse("Training phrase ranker, seed 29", true)?.Message);
+        Assert.Contains("回放", training.Parse("Validation selection complete. Replaying all arms with the fixed primary seed", true)?.Message);
+        Assert.Null(training.Parse("Training phrase ranker, seed unknown", true));
+        Assert.Null(training.Parse("""{"status":"parent_retained","recomputed":true}""", true));
+        Assert.DoesNotContain("保留原父模型", training.Completion);
+        training.Parse("""{"status":"parent_retained","selected":null,"installed":false,"seeds_passed":{"R1":0,"R2":0}}""");
+        Assert.Contains("候选排序训练", training.Completion);
+        Assert.Contains("未安装", training.Completion);
+        Assert.Contains("保留原父模型", training.Completion);
+        var evaluate = new WorkflowProgress(new(WorkflowStage.RankEvaluate, "v"));
+        Assert.Null(evaluate.Parse("Training phrase ranker, seed 29", true));
+        evaluate.Parse("""{"status":"parent_retained","recomputed":true,"installed":false}""");
+        Assert.Contains("排序评测已重算", evaluate.Completion);
+        Assert.Contains("未安装", evaluate.Completion);
+        Assert.DoesNotContain("训练", evaluate.Completion);
+    }
+
+    [Theory]
+    [InlineData(WorkflowStage.VocalTrain, WorkflowStage.VocalEvaluate, "vocal detector", "声学起止")]
+    [InlineData(WorkflowStage.PairTrain, WorkflowStage.PairEvaluate, "pause classifier", "成对换气")]
+    [InlineData(WorkflowStage.RepairTrain, WorkflowStage.RepairEvaluate, "repair model", "断句修复")]
+    [InlineData(WorkflowStage.ReleaseTrain, WorkflowStage.ReleaseEvaluate, "release model", "收声")]
+    [InlineData(WorkflowStage.DualTrain, WorkflowStage.DualEvaluate, "dual model", "双时间")]
+    [InlineData(WorkflowStage.InternalTrain, WorkflowStage.InternalEvaluate, "internal model", "句内断句")]
+    public void LinkedProgressDistinguishesReconstructionTrainingAndReplay(
+        WorkflowStage train, WorkflowStage replay, string model, string name)
+    {
+        var training = new WorkflowProgress(new(train, "v"));
+        Assert.Contains("65", training.Parse("Reading 65 frozen training recordings", true)?.Message);
+        var ranker = training.Parse("Reconstructing frozen ranker", true);
+        if (train is WorkflowStage.VocalTrain or WorkflowStage.PairTrain)
+        {
+            Assert.Contains("R2", ranker?.Message);
+        }
+        else
+        {
+            Assert.Null(ranker);
+        }
+        var detector = training.Parse("Reconstructing frozen vocal detector", true);
+        if (train == WorkflowStage.PairTrain)
+        {
+            Assert.Contains("声学起止", detector?.Message);
+        }
+        else
+        {
+            Assert.Null(detector);
+        }
+        string[] models =
+        [
+            "vocal detector", "pause classifier", "repair model", "release model", "dual model",
+            "internal model", "phrase ranker"
+        ];
+        foreach (var other in models)
+        {
+            if (other != model)
+            {
+                Assert.Null(training.Parse($"Training {other}, seed 17", true));
+            }
+        }
+        Assert.Contains("17", training.Parse($"Training {model}, seed 17", true)?.Message);
+        Assert.Contains(name, training.Parse($"Training {model}, seed 29", true)?.Message);
+        Assert.Contains("回放", training.Parse("Validation selection complete. Replaying all arms with the fixed primary seed", true)?.Message);
+        Assert.Null(training.Parse($"Training {model}, seed invalid", true));
+        training.Parse("""{"status":"parent_retained","selected":null,"installed":false}""");
+        Assert.Contains(name + "训练", training.Completion);
+        Assert.Contains("保留原父模型", training.Completion);
+        Assert.Contains("未安装", training.Completion);
+        var evaluate = new WorkflowProgress(new(replay, "v"));
+        Assert.Null(evaluate.Parse($"Training {model}, seed 17", true));
+        Assert.Null(evaluate.Parse("Reconstructing frozen ranker", true));
+        Assert.DoesNotContain("重算", evaluate.Completion);
+        evaluate.Parse("""{"status":"parent_retained","recomputed":true,"installed":false}""");
+        Assert.Contains(name + "评测已重算", evaluate.Completion);
+        Assert.Contains("未安装", evaluate.Completion);
+        Assert.DoesNotContain("训练", evaluate.Completion);
+        var ranking = new WorkflowProgress(new(WorkflowStage.RankTrain, "v"));
+        Assert.Null(ranking.Parse("Training vocal detector, seed 43", true));
+        Assert.Null(ranking.Parse("Reconstructing frozen ranker", true));
+    }
+
+    [Fact]
+    public void TelemetryDefaultsToOffInPythonChildrenAndHonorsExplicitOverrides()
+    {
+        const string KEY = "ORT_DISABLE_TELEMETRY";
+        var parent = Environment.GetEnvironmentVariable(KEY);
+        var info = new ProcessStartInfo();
+        info.Environment.Remove(KEY);
+        ProjectProcess.ConfigurePythonEnvironment(info);
+        Assert.Equal("1", info.Environment[KEY]);
+        info.Environment[KEY] = "0";
+        ProjectProcess.ConfigurePythonEnvironment(info);
+        Assert.Equal("0", info.Environment[KEY]);
+        var tools = root.CreateSubdirectory(OperatingSystem.IsWindows() ? ".venv/Scripts" : ".venv/bin");
+        File.WriteAllText(Path.Combine(tools.FullName, OperatingSystem.IsWindows() ? "python.exe" : "python"), "");
+        foreach (var stage in new[] { WorkflowStage.BoundaryEvaluate, WorkflowStage.Train })
+        {
+            var command = WorkflowCommand.Build(root.FullName, new(stage, "v"));
+            Assert.Equal(parent ?? "1", command.Environment[KEY]);
+        }
+        Assert.Equal(parent, Environment.GetEnvironmentVariable(KEY));
+    }
+
+    [Fact]
     public async Task ValidatesBeforeLaunchingAnyScript()
     {
         var manager = new WorkflowManager(root.FullName);

@@ -101,6 +101,13 @@ public static class Program
                 WriteJson(await new MappingService(root).PreviewAsync(command.Import!.AssPath!,
                     command.Import.MappingProfile, token).ConfigureAwait(false));
                 return 0;
+            case CliMode.PhraseList:
+            case CliMode.PhraseReview:
+                var service = new PhraseService(root);
+                WriteJson(command.Review is { } review
+                    ? await service.ReviewAsync(command.Identifier, review, token, command.Blind).ConfigureAwait(false)
+                    : await service.ListAsync(command.Identifier, token, command.Blind).ConfigureAwait(false));
+                return 0;
             case CliMode.Workflow:
                 var job = await new WorkflowManager(root).RunAsync(command.Request!, progress, token).ConfigureAwait(false);
                 WriteJson(job);
@@ -163,6 +170,51 @@ public static class Program
                                                 从 data/generation.json 登记的基准增量训练
                                                 复用同版本上下文，输出 <版本>-generation，不安装
               train --version <名称>            从头训练声学模型
+              phrase-analyze --version <已准备版本>  从同版本上下文筛出困难样本
+              phrase-list --version <已准备版本> [--blind]     可独立盲标训练集和验证集
+              phrase-review --version <已准备版本> [--blind] --case-id <ID> --revision <修订号>
+                  --decision acoustic|start|end|split|join|overlap|ignore
+                  --start <秒> --end <秒> --time <断点秒> --slot <声部编号，从 0 开始>
+                                                盲标不支持 split、join
+              boundary-audit --version <已准备版本>       检查标注、覆盖和来源
+              boundary-train --version <已准备版本> [--device auto|cpu|mps|cuda]   运行边界实验，不安装
+              boundary-evaluate --version <已准备版本> [--trial <实验编号>]   默认评测最近完成的一次实验
+              rank-train --version <已准备版本> [--device auto|cpu|mps|cuda]   训练短句候选排序模型，不安装
+              rank-evaluate --version <已准备版本> [--trial <实验编号>]   默认评测最近完成的排序实验
+              vocal-train --version <已准备版本> [--device auto|cpu|mps|cuda] [--trial <排序实验编号>]
+                                                重建并冻结所选排序实验的 R2，训练声学起止模型，不安装
+                                                省略编号时使用最近完成的排序实验
+              vocal-evaluate --version <已准备版本> [--trial <声学实验编号>]
+                                                默认评测最近完成的声学起止实验
+              pair-train --version <已准备版本> [--device cpu|auto|mps|cuda] [--trial <声学实验编号>]
+                                                重建排序和声学起止模型，训练成对换气判断，默认使用 cpu
+                                                省略编号时使用最近完成的声学起止实验
+              pair-evaluate --version <已准备版本> [--trial <换气实验编号>]
+                                                默认评测最近完成的成对换气实验
+              repair-train --version <已准备版本> [--device cpu|auto|mps|cuda] [--trial <换气实验编号>]
+                                                使用换气实验冻结的 A0 和听辨快照训练断句修复模型，默认使用 cpu
+                                                省略编号时使用最近完成的换气实验
+              repair-evaluate --version <已准备版本> [--trial <修复实验编号>]
+                                                默认评测最近完成的断句修复实验
+              release-train --version <已准备版本> [--device cpu|auto|mps|cuda] [--trial <断句修复实验编号>]
+                                                使用断句修复实验训练收声模型，默认使用 cpu
+                                                省略编号时使用最近完成的断句修复实验
+              release-evaluate --version <已准备版本> [--trial <收声实验编号>]
+                                                默认评测最近完成的收声实验
+              dual-train --version <已准备版本> [--device cpu|auto|mps|cuda] [--trial <收声实验编号>]
+                                                对照实际发声时间与字幕显示时间训练双时间模型，默认使用 cpu
+                                                省略编号时使用最近完成的收声实验
+              dual-evaluate --version <已准备版本> [--trial <双时间实验编号>]
+                                                默认评测最近完成的双时间实验
+              internal-train --version <已准备版本> [--device cpu|auto|mps|cuda] [--trial <双时间实验编号>]
+                                                依次执行三轮句内断句训练并回放结果，默认使用 cpu
+                                                省略编号时使用最近完成的双时间实验
+              internal-evaluate --version <已准备版本> [--trial <句内断句实验编号>]
+                                                默认评测最近完成的句内断句实验
+              phrase-train --version <已准备版本> [--device auto|cpu|mps|cuda]
+                  [--previous-context <旧版上下文目录> --feedback-manifest <历史复核 JSON>]
+                                                省略时读取可选的 data/phrase-feedback.json
+                                                使用复核结果训练短句实验模型，不安装
               build --version <名称>            从头执行全流程训练
               import-form [媒体 ASS] [选项]     打开导入表单
               import [媒体 ASS] [选项]          直接导入已校样本

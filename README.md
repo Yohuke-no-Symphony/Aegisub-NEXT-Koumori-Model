@@ -70,7 +70,15 @@ Desktop and Cli share Core in the [tools solution](tools/AegiNext.Koumori.Tools.
 2. **Mapping.** Scan the ASS, inspect examples and counts by style, actor and effect, and edit role, language, domain and usage. Unmapped entries start as pending. Choose a usage, add rules to the draft and save locally. Save As exports a portable JSON profile. Both clients show matches and translations that still need pairing.
 3. **Analysis.** Choose a fresh version. Follow file checks, media inspection, cue analysis and pending counts in the job log. Filter by title, subtitle path or review status, inspect individual findings and load a recording for revision. Explicitly enable updates and declare coverage again. Use a new version after a revision.
 4. **Preparation and training.** Prepare features for the reviewed report. Select the prepared version, device and hyperparameters. Projects with a pinned baseline open on incremental training. Acoustic training, context extraction, context training and the full pipeline are also available. The results distinguish selection metrics, baseline measurements and acceptance status.
-5. **Jobs.** The two clients share an exclusive workspace lock and job history. In another terminal, use `jobs`, `logs <id> --lines 200` and `cancel <id>` to inspect work and request cancellation. Imports have their own log and cancel controls in the import form. Finish or cancel local work before closing the client. Training exports a candidate. Section 5 covers acceptance and installation.
+5. **Phrase review.** Open **困难样本** to listen to training examples, mark audible intervals and decide where to split or join. [Dual timelines and phrase experiments](docs/phrase-review.md) covers the review queue, optional acoustic labels and training with three seeds. This experiment never installs a model.
+6. **Boundary experiments and candidate ranking.** Compare onset and offset timing against manual acoustic labels, then check how much editing the project timeline needs. [Boundary experiments and replay](docs/boundary-experiments.md) covers the scoring audit, candidate ranking, agreement across three seeds and replay of saved predictions.
+7. **Vocal onset and release.** Freeze an existing ranker and train a detector from observed voice edges and sustained phrases. Compare candidate availability, whole-phrase matches and false splits with the [vocal training guide](docs/boundary-experiments.md#7-vocal-onset-and-release).
+8. **Paired pauses.** Freeze a vocal trial and train a classifier to distinguish pauses from sustained singing or speech. Compare extra and missed cuts in the [paired pause guide](docs/boundary-experiments.md#8-paired-pause-training).
+9. **Phrase repair.** Use `repair-train` and `repair-evaluate` to check false cuts, competing onsets and release timing separately. See [phrase repair](docs/boundary-experiments.md#9-phrase-repair).
+10. **Release timing.** Keep phrase starts, counts and voice slots fixed while comparing acoustic releases with subtitle end times. See [release timing](docs/boundary-experiments.md#10-release-timing).
+11. **Dual timelines.** Use `dual-train` and `dual-evaluate` to check clipped voices and the cost of substituting acoustic releases for subtitle ends. See [dual timelines](docs/boundary-experiments.md#11-dual-timelines).
+12. **Internal gaps.** `internal-train` and `internal-evaluate` compare three rounds of gap detection within a single voice. See [internal gaps](docs/boundary-experiments.md#12-internal-gaps).
+13. **Jobs.** The two clients share an exclusive workspace lock and job history. In another terminal, use `jobs`, `logs <id> --lines 200` and `cancel <id>` to inspect work and request cancellation. Imports have their own log and cancel controls in the import form. Finish or cancel local work before closing the client. Section 5 covers acceptance and installation of standard model packages.
 
 Adapt the [example profile](docs/mapping.example.json) to your subtitle conventions and check the preview before importing. Use `--fully-checked` only for fully reviewed media. Commands emit JSON on stdout and progress on stderr. The logs command prints plain text.
 
@@ -271,6 +279,12 @@ With the model enabled, opening a project with audio starts analysis in the back
 | `data/source/nano/` | Registered media and ASS pairs with matching basenames |
 | `data/source-manifest.json` | Pairs, hashes, provenance, and reviewed or unknown ranges |
 | `data/source-provenance/` | Traceable copies of imported originals and revisions |
+| `data/annotations/<media_sha256>/` | Human acoustic labels and training review decisions |
+| `artifacts/experiments/<version>-phrases/` | Review queue and phrase experiment reports |
+| `artifacts/experiments/<version>-boundaries/` | Boundary reports, frozen predictions and optional replays |
+| `artifacts/experiments/<version>-ranking/` | Candidate ranking reports, development predictions for three seeds and historical regression results |
+| `artifacts/experiments/<version>-vocal/` | Vocal event trials, ranking source ID, frozen predictions and diagnostics for missed phrases |
+| `artifacts/experiments/<version>-pairs/` | Pause trials, vocal trial ID, source-based calibration and candidate scores |
 | `.agents/skills/aeginext-koumori-import/` | Sample import skill discovered from the repository |
 | `tools/AegiNext.Koumori.Tools.sln` | Training manager, shared core and tests |
 | `artifacts/workflow/jobs/` | Workspace jobs and logs |

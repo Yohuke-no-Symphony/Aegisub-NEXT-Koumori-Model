@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+EVALUATION_PROTOCOL = "reviewed-overlap-v2"
+
 
 def domain_regions(recording: dict) -> list[dict]:
     known = recording["known_ranges"]
@@ -49,14 +51,21 @@ def domain_at(regions: list[dict], seconds: float) -> str:
     return next((region["domain"] for region in regions if region["start"] <= seconds < region["end"]), "unknown")
 
 
-def evaluation_views(recording: dict, predictions: list[dict]) -> dict[str, tuple[list[dict], list[dict]]]:
+def evaluation_views(recording: dict, predictions: list[dict], *,
+                     scoped: bool = False) -> dict[str, tuple[list[dict], list[dict]]]:
     regions = domain_regions(recording)
     references = known_intervals(recording, recording["segments"])
-    predictions = known_intervals(recording, predictions)
+    if not scoped:
+        predictions = known_intervals(recording, predictions)
     result = {domain: ([], []) for domain in ("speech", "singing", "mixed", "unknown")}
     for is_prediction, intervals in enumerate((references, predictions)):
         for item in intervals:
             domain = domain_at(regions, (item["start"] + item["end"]) / 2)
+            if scoped and is_prediction and domain == "unknown":
+                weighted = [(min(item["end"], r["end"]) - max(item["start"], r["start"]), r["domain"])
+                            for r in regions if item["start"] < r["end"] and r["start"] < item["end"]]
+                if weighted:
+                    domain = max(weighted, key=lambda x: x[0])[1]
             if not is_prediction and domain in ("speech", "singing") and item.get("domain", domain) != domain:
                 domain = "mixed"
             result.get(domain, result["unknown"])[is_prediction].append(item)

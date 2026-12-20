@@ -77,6 +77,20 @@ def _verify_baseline(sources: GenerationSources, pin: dict) -> tuple[dict, str]:
     return active, previous
 
 
+def generation_sources(root: Path, version: str, pin: dict) -> GenerationSources:
+    """Resolve the same managed parent, audit and context directories for both training paths."""
+    validate_version(version)
+    store = root / "artifacts"
+    sources = GenerationSources(previous=store / "prepared" / pin["previous"], prepared=store / "prepared" / version,
+                                context_root=store / "context" / version,
+                                audit=store / "experiments" / (version + "-generation") / "split-audit.json",
+                                acoustic=store / "models" / pin["acoustic"], parent=store / "models" / pin["parent"],
+                                deployed=store / "model")
+    for path in vars(sources).values():
+        _local(root, path)
+    return sources
+
+
 def run_generation(root: Path, version: str, *, device: str = "auto", epochs: int = 12, train: bool = False) -> dict:
     """Audit the new corpus against the full historical parent without opening held-out features."""
     root = root.resolve()
@@ -90,14 +104,8 @@ def run_generation(root: Path, version: str, *, device: str = "auto", epochs: in
         raise ValueError("Use a new prepared version, separate from the historical baseline.")
     store = root / "artifacts"
     run = version + "-generation"
-    sources = GenerationSources(previous=store / "prepared" / pin["previous"], prepared=store / "prepared" / version,
-                                context_root=store / "context" / version,
-                                audit=store / "experiments" / run / "split-audit.json",
-                                acoustic=store / "models" / pin["acoustic"], parent=store / "models" / pin["parent"],
-                                deployed=store / "model")
+    sources = generation_sources(root, version, pin)
     output = _local(root, store / "runs" / run)
-    for path in vars(sources).values():
-        _local(root, path)
     for path in (sources.previous, sources.prepared):
         for filename in ("corpus.json", "frontend.json"):
             _local(root, path / filename)

@@ -41,8 +41,7 @@ internal sealed class WorkflowExecution(
                 return Complete(JobState.Failed, process.ExitCode,
                     $"工作流退出码为 {process.ExitCode}。{lastError ?? "请查看任务日志。"}");
             }
-            return Complete(JobState.Succeeded, process.ExitCode,
-                parser.ParentRetained ? "训练完成，保留原父模型。" : "任务已完成。");
+            return Complete(JobState.Succeeded, process.ExitCode, parser.Completion);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException
                                       or Win32Exception or AggregateException or NotSupportedException)
@@ -57,9 +56,18 @@ internal sealed class WorkflowExecution(
         var stderr = PumpAsync(process.StandardError, log, true);
         try
         {
+            DateTime startedAt;
+            try
+            {
+                startedAt = process.StartTime.ToUniversalTime();
+            }
+            catch (Exception error) when (error is InvalidOperationException or Win32Exception && process.HasExited)
+            {
+                return false;
+            }
             lock (outputGate)
             {
-                job = job with { ProcessId = process.Id, ProcessStartedAt = process.StartTime.ToUniversalTime() };
+                job = job with { ProcessId = process.Id, ProcessStartedAt = startedAt };
                 store.Save(job);
             }
             var exit = process.WaitForExitAsync(CancellationToken.None);
@@ -106,14 +114,14 @@ internal sealed class WorkflowExecution(
             {
                 var text = error ? $"[stderr] {line}" : line;
                 log.WriteLine(text);
-                if (error && !string.IsNullOrWhiteSpace(line))
-                {
-                    lastError = line;
-                }
-                if (!error && parser.Parse(line) is { } update)
+                if (parser.Parse(line, error) is { } update)
                 {
                     job = job with { Message = update.Message, Progress = update.Progress ?? job.Progress };
                     store.Save(job);
+                }
+                else if (error && !string.IsNullOrWhiteSpace(line))
+                {
+                    lastError = line;
                 }
                 try
                 {

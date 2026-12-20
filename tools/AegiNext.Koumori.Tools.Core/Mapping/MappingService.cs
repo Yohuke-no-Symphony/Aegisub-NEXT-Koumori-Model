@@ -1,5 +1,3 @@
-using System.Diagnostics;
-using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -109,39 +107,7 @@ public sealed class MappingService(string projectRoot)
             var path = Path.GetFullPath(profilePath, root);
             return new([], [new(manual.Name, path, "manual", 0, 0)], path, "manual", []);
         }
-        var python = OperatingSystem.IsWindows()
-            ? Path.Combine(root, ".venv", "Scripts", "python.exe")
-            : Path.Combine(root, ".venv", "bin", "python");
-        var searchPath = SampleImportEnvironment.SearchPath();
-        var info = new ProcessStartInfo
-        {
-            FileName = python,
-            WorkingDirectory = root,
-            UseShellExecute = false,
-            CreateNoWindow = true,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            StandardOutputEncoding = Encoding.UTF8,
-            StandardErrorEncoding = Encoding.UTF8
-        };
-        if (!File.Exists(python))
-        {
-            info.Environment["UV_CACHE_DIR"] = Path.Combine(root, ".cache", "uv");
-            info.Environment["UV_PYTHON_INSTALL_DIR"] = Path.Combine(root, ".tools", "python");
-            info.FileName = SampleImportEnvironment.FindOnPath("uv", searchPath)
-                ?? throw new FileNotFoundException("未找到项目 Python 环境或 uv，请先执行 Setup。");
-            foreach (var argument in new[] { "run", "--frozen", "--no-sync", "python" })
-            {
-                info.ArgumentList.Add(argument);
-            }
-        }
-        info.Environment["PATH"] = searchPath;
-        info.Environment["PYTHONUTF8"] = "1";
-        info.Environment["PYTHONIOENCODING"] = "utf-8";
-        foreach (var argument in new[] { "-B", "-m", "koumori.data.mapping", "--root", root })
-        {
-            info.ArgumentList.Add(argument);
-        }
+        var info = ProjectProcess.Python(root, "koumori.data.mapping");
         if (!string.IsNullOrWhiteSpace(assPath))
         {
             info.ArgumentList.Add("--ass");
@@ -153,33 +119,7 @@ public sealed class MappingService(string projectRoot)
             info.ArgumentList.Add(Path.GetFullPath(profilePath, root));
         }
 
-        cancellationToken.ThrowIfCancellationRequested();
-        using var process = Process.Start(info) ?? throw new InvalidOperationException("无法启动 ASS 解析器。");
-        var output = process.StandardOutput.ReadToEndAsync();
-        var errors = process.StandardError.ReadToEndAsync();
-        try
-        {
-            await process.WaitForExitAsync(cancellationToken).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException)
-        {
-            try
-            {
-                process.Kill(entireProcessTree: true);
-            }
-            catch (InvalidOperationException)
-            {
-            }
-            await process.WaitForExitAsync(CancellationToken.None).ConfigureAwait(false);
-            await Task.WhenAll(output, errors).ConfigureAwait(false);
-            throw;
-        }
-        var json = await output.ConfigureAwait(false);
-        var error = await errors.ConfigureAwait(false);
-        if (process.ExitCode != 0)
-        {
-            throw new InvalidDataException(error.Trim());
-        }
+        var json = await ProjectProcess.RunAsync(info, cancellationToken).ConfigureAwait(false);
         return JsonSerializer.Deserialize<MappingInspection>(json, Options)
             ?? throw new InvalidDataException("未获得映射预览。");
     }

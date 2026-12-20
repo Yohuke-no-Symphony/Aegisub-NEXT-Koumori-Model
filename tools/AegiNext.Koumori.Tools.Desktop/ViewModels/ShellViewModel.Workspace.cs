@@ -140,7 +140,10 @@ internal sealed partial class ShellViewModel
         var analysis = PickVersion(next.Analyses, preferredVersion, AnalysisVersion);
         var training = PickVersion(next.Runs, preferredVersion, RunVersion ?? next.ModelVersion);
         var prepared = PickVersion(NeedsBase ? next.ContextBases : next.Prepared, preferredVersion, PreparedVersion);
+        var phrase = PickVersion(next.Prepared, preferredVersion, PhraseVersion);
         Snapshot = next;
+        PhraseVersion = phrase;
+        OnPropertyChanged(nameof(PhraseAnalyzeLabel));
         PreparedVersion = prepared;
         if (Version.Length == 0)
         {

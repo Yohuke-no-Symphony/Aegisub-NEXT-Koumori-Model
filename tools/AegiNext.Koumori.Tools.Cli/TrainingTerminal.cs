@@ -17,6 +17,7 @@ internal sealed class TrainingTerminal : IDisposable
     private readonly Label status = new() { Y = 10, Width = Dim.Fill(), Height = 1 };
     private readonly Label selection = new() { Y = 11, Width = Dim.Fill(), Height = 1 };
     private readonly Button import;
+    private readonly Button review;
     private readonly Button submit;
     private readonly Button cancel;
     private IReadOnlyList<WorkflowJob> records = [];
@@ -40,12 +41,13 @@ internal sealed class TrainingTerminal : IDisposable
         window.Add(new Label { HotKeySpecifier = new(0xffff), Text = root, Width = Dim.Fill(), Height = 1 });
         TerminalViews.AddButton(window, "样本", 0, 1, views.Samples);
         import = TerminalViews.AddButton(window, "导入", 9, 1, OpenImport);
-        TerminalViews.AddButton(window, "分析报告", 18, 1, views.Analyses);
-        TerminalViews.AddButton(window, "训练结果", 31, 1, views.Runs);
-        submit = TerminalViews.AddButton(window, "新任务", 44, 1, Start);
-        cancel = TerminalViews.AddButton(window, "取消任务", 55, 1, Cancel);
+        TerminalViews.AddButton(window, "分析", 18, 1, views.Analyses);
+        TerminalViews.AddButton(window, "结果", 27, 1, views.Runs);
+        review = TerminalViews.AddButton(window, "复核", 36, 1, () => PhraseTerminal.Open(app, root));
+        submit = TerminalViews.AddButton(window, "新任务", 45, 1, Start);
+        cancel = TerminalViews.AddButton(window, "取消任务", 56, 1, Cancel);
         cancel.Enabled = false;
-        TerminalViews.AddButton(window, "退出", 68, 1, RequestExit);
+        TerminalViews.AddButton(window, "退出", 69, 1, RequestExit);
         var jobs = new FrameView { Title = "任务记录", Y = 2, Width = Dim.Fill(), Height = 8 };
         var output = new FrameView { Title = "最近 200 行日志", Y = 12, Width = Dim.Fill(), Height = Dim.Fill() };
         jobs.Add(history);
@@ -119,7 +121,7 @@ internal sealed class TrainingTerminal : IDisposable
             return;
         }
         active = new();
-        import.Enabled = submit.Enabled = false;
+        review.Enabled = import.Enabled = submit.Enabled = false;
         selectNewest = true;
         status.Text = $"正在启动{WorkflowDialog.Name(request.Stage)}。退出将取消本次任务。";
         operation = ObserveAsync(request, active.Token);
@@ -141,7 +143,7 @@ internal sealed class TrainingTerminal : IDisposable
         {
             active?.Dispose();
             active = null;
-            import.Enabled = submit.Enabled = true;
+            review.Enabled = import.Enabled = submit.Enabled = true;
             status.Text = message;
             if (closing)
             {

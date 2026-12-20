@@ -57,6 +57,7 @@
         <views:ImportPage IsVisible="{Binding Importing}" />
         <views:MappingPage IsVisible="{Binding Mapping}" />
         <views:AnalysisPage IsVisible="{Binding Analysis}" />
+        <views:PhrasePage IsVisible="{Binding Phrases}" />
         <views:TrainingPage IsVisible="{Binding Training}" />
         <views:JobsPage IsVisible="{Binding Tasks}" />
       </Grid>

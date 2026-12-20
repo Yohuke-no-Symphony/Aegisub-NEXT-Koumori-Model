@@ -1,0 +1,86 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:AegiNext.Koumori.Tools.Desktop.ViewModels"
+             xmlns:views="using:AegiNext.Koumori.Tools.Desktop.Views"
+             x:Class="AegiNext.Koumori.Tools.Desktop.Views.PhraseEditor" x:DataType="vm:ShellViewModel">
+  <UserControl.Styles>
+    <Style Selector="Button">
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="Padding" Value="6,4" />
+      <Setter Property="MinHeight" Value="30" />
+    </Style>
+    <Style Selector="Button.step">
+      <Setter Property="MinHeight" Value="24" />
+      <Setter Property="Padding" Value="6,1" />
+    </Style>
+  </UserControl.Styles>
+  <Grid RowDefinitions="*,Auto" RowSpacing="8">
+    <ScrollViewer>
+      <StackPanel Spacing="6" Margin="0,0,6,0">
+        <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="8" RowSpacing="4">
+          <TextBlock Classes="heading" Text="{Binding SelectedPhrase.Source.Project}" TextTrimming="CharacterEllipsis"
+                     ToolTip.Tip="{Binding SelectedPhrase.Source.AudioPath}" />
+          <TextBlock Grid.Row="0" Grid.Column="1" Classes="cell" Text="{Binding SelectedPhrase.Status}" HorizontalAlignment="Right" />
+          <TextBlock Grid.Column="0" Grid.Row="1" Grid.ColumnSpan="2" Classes="accent" Text="{Binding SelectedPhrase.Kind}" />
+        </Grid>
+        <TextBlock Classes="subtle" Text="{Binding SelectedPhrase.Progress}" ToolTip.Tip="{Binding SelectedPhrase.Source.SourceGroupId}" />
+        <Grid IsVisible="{Binding !BlindReview}" ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto" RowSpacing="3" ColumnSpacing="10">
+          <TextBlock Classes="subtle" Text="A 原轴" Foreground="#B7C7DA" />
+          <TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding SelectedPhrase.Original}" />
+          <TextBlock Grid.Column="0" Grid.Row="1" Classes="subtle" Text="预测" Foreground="#C79FFB" />
+          <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding SelectedPhrase.Predicted}" TextWrapping="Wrap" />
+          <TextBlock Grid.Column="0" Grid.Row="2" Classes="subtle" Text="B 建议" Foreground="#FFBD6C" />
+          <WrapPanel Grid.Row="2" Grid.Column="1">
+            <TextBlock Text="{Binding SelectedPhrase.Suggestion}" Margin="0,0,8,0" />
+            <TextBlock Classes="subtle" Text="{Binding SelectedPhrase.Evidence}" TextWrapping="Wrap" />
+          </WrapPanel>
+        </Grid>
+        <TextBlock IsVisible="{Binding BlindReview}" Classes="subtle" Text="{Binding SelectedPhrase.Original, StringFormat='盲标窗口 {0}'}" />
+        <views:PhraseScope Height="132" Source="{Binding SelectedPhrase.Source}" Start="{Binding PhraseStart, Mode=TwoWay}"
+                           End="{Binding PhraseEnd, Mode=TwoWay}" Boundary="{Binding PhraseTime}" Cursor="Cross"
+                           ToolTip.Tip="左键设置起点，右键设置终点。青线为当前区间，白色虚线为断点。" />
+        <Grid ColumnDefinitions="*,*,*" IsVisible="{Binding !BlindReview}" ColumnSpacing="6">
+          <Button Command="{Binding PlayPhraseCommand}" CommandParameter="original" Content="A 原轴" />
+          <Button Grid.Column="1" Command="{Binding PlayPhraseCommand}" CommandParameter="suggestion" Content="B 建议"
+                  IsEnabled="{Binding SelectedPhrase.HasSuggestion}" />
+          <Button Grid.Column="2" Command="{Binding UseSuggestionCommand}" Content="填入建议" IsEnabled="{Binding SelectedPhrase.HasSuggestion}" />
+        </Grid>
+        <Grid ColumnDefinitions="*,1.2*,Auto,Auto" ColumnSpacing="6">
+          <Button Command="{Binding PlayPhraseCommand}" CommandParameter="clip" Content="试听区间" />
+          <Button Grid.Column="1" Command="{Binding PlayPhraseCommand}" CommandParameter="context" Content="含前后 1 秒" />
+          <CheckBox Grid.Column="2" IsChecked="{Binding LoopPhrase}" Content="循环" />
+          <Button Grid.Column="3" Classes="stop" Command="{Binding PlayPhraseCancelCommand}" Content="停止" />
+        </Grid>
+        <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto,Auto,Auto" ColumnSpacing="10" RowSpacing="4">
+          <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="4">
+            <TextBlock Classes="subtle" Text="起点 (s)" />
+            <Button Grid.Column="1" Classes="step" Command="{Binding NudgePhraseCommand}" CommandParameter="start-" Content="−10ms" ToolTip.Tip="起点提前 10 ms" />
+            <Button Grid.Column="2" Classes="step" Command="{Binding NudgePhraseCommand}" CommandParameter="start+" Content="+10ms" ToolTip.Tip="起点延后 10 ms" />
+          </Grid>
+          <Grid Grid.Row="0" Grid.Column="1" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="4">
+            <TextBlock Classes="subtle" Text="终点 (s)" />
+            <Button Grid.Column="1" Classes="step" Command="{Binding NudgePhraseCommand}" CommandParameter="end-" Content="−10ms" ToolTip.Tip="终点提前 10 ms" />
+            <Button Grid.Column="2" Classes="step" Command="{Binding NudgePhraseCommand}" CommandParameter="end+" Content="+10ms" ToolTip.Tip="终点延后 10 ms" />
+          </Grid>
+          <NumericUpDown Grid.Column="0" Grid.Row="1" Value="{Binding PhraseStart, Mode=TwoWay}" Increment="0.01" Minimum="0" FormatString="0.######" />
+          <NumericUpDown Grid.Row="1" Grid.Column="1" Value="{Binding PhraseEnd, Mode=TwoWay}" Increment="0.01" Minimum="0" FormatString="0.######" />
+          <TextBlock Grid.Column="0" Grid.Row="2" Classes="subtle" Text="断点（秒）" />
+          <TextBlock Grid.Row="2" Grid.Column="1" Classes="subtle" Text="{Binding SelectedPhrase.Channel}" />
+          <NumericUpDown Grid.Column="0" Grid.Row="3" Value="{Binding PhraseTime, Mode=TwoWay}" Increment="0.01" Minimum="0" FormatString="0.######" />
+          <NumericUpDown Grid.Row="3" Grid.Column="1" Value="{Binding PhraseSlot, Mode=TwoWay}" Increment="1" Minimum="0" />
+        </Grid>
+      </StackPanel>
+    </ScrollViewer>
+    <Grid Grid.Row="1" ColumnDefinitions="*,*,*" RowDefinitions="Auto,Auto" RowSpacing="6" ColumnSpacing="6" IsEnabled="{Binding CanStart}">
+      <Button Classes="primary" Content="确认声学区间" Command="{Binding ReviewPhraseCommand}" CommandParameter="acoustic" />
+      <Button Grid.Row="0" Grid.Column="1" Content="仅起点" Command="{Binding ReviewPhraseCommand}" CommandParameter="start" />
+      <Button Grid.Row="0" Grid.Column="2" Content="仅终点" Command="{Binding ReviewPhraseCommand}" CommandParameter="end" />
+      <Grid Grid.Column="0" Grid.Row="1" ColumnDefinitions="*,*" ColumnSpacing="4" IsVisible="{Binding !BlindReview}">
+        <Button Content="切分" Command="{Binding ReviewPhraseCommand}" CommandParameter="split" />
+        <Button Grid.Column="1" Content="续接" Command="{Binding ReviewPhraseCommand}" CommandParameter="join" />
+      </Grid>
+      <Button Grid.Row="1" Grid.Column="1" Content="重叠" Command="{Binding ReviewPhraseCommand}" CommandParameter="overlap" />
+      <Button Grid.Row="1" Grid.Column="2" Content="{Binding SelectedPhrase.IgnoreLabel}" Command="{Binding ReviewPhraseCommand}" CommandParameter="ignore" />
+    </Grid>
+  </Grid>
+</UserControl>

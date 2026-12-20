@@ -10,11 +10,36 @@ internal sealed class WorkflowProgress(WorkflowRequest request)
     private string? previousLine;
     private int currentStep = -1;
 
-    internal bool ParentRetained { get; private set; }
+    private bool parentRetained;
+    private bool recomputed;
 
-    internal (string Message, double? Progress)? Parse(string line)
+    internal string Completion
+    {
+        get
+        {
+            var selection = parentRetained ? "，保留原父模型" : "";
+            return request.Stage switch
+            {
+                WorkflowStage.BoundaryAudit => "边界标注与来源隔离审计完成，详情见任务日志。",
+                WorkflowStage.BoundaryEvaluate when recomputed => $"边界评测已重算核对{selection}。未安装模型。",
+                WorkflowStage.BoundaryEvaluate => $"边界评测完成{selection}。未安装模型。",
+                WorkflowStage.BoundaryTrain or WorkflowStage.PhraseTrain => $"实验训练完成{selection}。未安装模型。",
+                var stage when stage.IsExperimentEvaluation() && recomputed =>
+                    $"{stage.ExperimentTitle()}已重算核对{selection}。未安装模型。",
+                var stage when stage.IsExperimentTraining() || stage.IsExperimentEvaluation() =>
+                    $"{stage.ExperimentTitle()}完成{selection}。未安装模型。",
+                _ => parentRetained ? "训练完成，保留原父模型。" : "任务已完成。"
+            };
+        }
+    }
+
+    internal (string Message, double? Progress)? Parse(string line, bool standardError = false)
     {
         line = line.Trim();
+        if (standardError)
+        {
+            return ParseExperimentStep(line);
+        }
         if (line.Length == 0)
         {
             return null;
@@ -49,6 +74,47 @@ internal sealed class WorkflowProgress(WorkflowRequest request)
         }
     }
 
+    private (string Message, double? Progress)? ParseExperimentStep(string line)
+    {
+        var prefix = request.Stage switch
+        {
+            WorkflowStage.RankTrain => "Training phrase ranker, seed ",
+            WorkflowStage.VocalTrain => "Training vocal detector, seed ",
+            WorkflowStage.PairTrain => "Training pause classifier, seed ",
+            WorkflowStage.RepairTrain => "Training repair model, seed ",
+            WorkflowStage.ReleaseTrain => "Training release model, seed ",
+            WorkflowStage.DualTrain => "Training dual model, seed ",
+            WorkflowStage.InternalTrain => "Training internal model, seed ",
+            _ => null
+        };
+        if (prefix is null)
+        {
+            return null;
+        }
+        if (request.Stage is WorkflowStage.VocalTrain or WorkflowStage.PairTrain && line == "Reconstructing frozen ranker")
+        {
+            return ("正在重建并冻结排序模型 R2", null);
+        }
+        if (request.Stage == WorkflowStage.PairTrain && line == "Reconstructing frozen vocal detector")
+        {
+            return ("正在重建并冻结声学起止模型", null);
+        }
+        if (line == "Validation selection complete. Replaying all arms with the fixed primary seed")
+        {
+            return ($"验证完成，正在回放各组{request.Stage.ExperimentName()}结果", null);
+        }
+        if (line.Split(' ') is ["Reading", var count, "frozen", "training", "recordings"] && uint.TryParse(count, out _))
+        {
+            return ($"正在读取 {count} 份训练录音", null);
+        }
+        if (line.StartsWith(prefix, StringComparison.Ordinal)
+            && uint.TryParse(line.AsSpan(prefix.Length), NumberStyles.None, CultureInfo.InvariantCulture, out var seed))
+        {
+            return ($"正在训练{request.Stage.ExperimentName()}模型，种子 {seed}", null);
+        }
+        return null;
+    }
+
     private (string Message, double? Progress)? ParseEvent(JsonElement row)
     {
         if (row.TryGetProperty("event", out var name) && name.ValueKind == JsonValueKind.String &&
@@ -68,7 +134,11 @@ internal sealed class WorkflowProgress(WorkflowRequest request)
         if (row.TryGetProperty("status", out var status) && status.ValueKind == JsonValueKind.String &&
             status.GetString() == "parent_retained")
         {
-            ParentRetained = true;
+            parentRetained = true;
+        }
+        if (row.TryGetProperty("recomputed", out var replay) && replay.ValueKind == JsonValueKind.True)
+        {
+            recomputed = true;
         }
         var context = request.Stage == WorkflowStage.TrainContext ||
                       request.Stage == WorkflowStage.Build && currentStep >= 0 && currentStep == steps.Count - 1;

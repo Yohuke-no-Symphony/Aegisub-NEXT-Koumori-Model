@@ -37,6 +37,7 @@ public sealed partial class MainWindow : Window
         Closed += (_, _) =>
         {
             timer.Stop();
+            (DataContext as ShellViewModel)?.PlayPhraseCommand.Cancel();
             (DataContext as ShellViewModel)?.CancelMatching();
         };
     }

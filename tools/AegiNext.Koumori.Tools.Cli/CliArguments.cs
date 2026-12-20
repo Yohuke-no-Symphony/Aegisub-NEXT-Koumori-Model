@@ -8,7 +8,9 @@ internal sealed record CliArguments(
     WorkflowRequest? Request = null,
     SampleImportArguments? Import = null,
     string Identifier = "",
-    int Lines = 200)
+    int Lines = 200,
+    PhraseReview? Review = null,
+    bool Blind = false)
 {
     internal static CliArguments Parse(IReadOnlyList<string> args)
     {
@@ -64,17 +66,22 @@ internal sealed record CliArguments(
             }
             return new(CliMode.Preview, project, Import: preview);
         }
-        if (WorkflowOptions.Stages.TryGetValue(command, out var stage))
+        var workflow = WorkflowOptions.Stages.TryGetValue(command, out var stage);
+        if (workflow || command is "phrase-list" or "phrase-review")
         {
             var options = new Dictionary<string, string>();
-            for (var i = 1; i < input.Count; i += 2)
+            for (var i = 1; i < input.Count; i++)
             {
-                if (!options.TryAdd(input[i], RequireValue(input, i + 1)))
+                var name = input[i];
+                var value = !workflow && name == "--blind" ? "true" : RequireValue(input, ++i);
+                if (!options.TryAdd(name, value))
                 {
-                    throw new ArgumentException($"参数 {input[i]} 只能指定一次。");
+                    throw new ArgumentException($"参数 {name} 只能指定一次。");
                 }
             }
-            return new(CliMode.Workflow, project, WorkflowOptions.Create(stage, options));
+            return workflow
+                ? new(CliMode.Workflow, project, WorkflowOptions.Create(stage, options))
+                : PhraseOptions.Parse(command, project, options);
         }
         return input.Count switch
         {

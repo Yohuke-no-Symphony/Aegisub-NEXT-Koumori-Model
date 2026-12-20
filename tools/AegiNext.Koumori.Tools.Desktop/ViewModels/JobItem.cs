@@ -6,9 +6,11 @@ internal sealed record JobItem(WorkflowJob Source)
 {
     public bool Running => Source.State == JobState.Running;
     public string Version => string.IsNullOrEmpty(Source.Request.Version) ? "项目" : Source.Request.Version;
-    public string Time => Source.StartedAt.ToLocalTime().ToString("MM/dd  HH:mm:ss");
+    public string Time => Source.StartedAt.ToLocalTime().ToString("MM/dd  HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture);
     public string Status => Source.State switch
     {
+        JobState.Succeeded when Source.Request.Stage.IsExperimentTraining()
+            || Source.Request.Stage.IsExperimentEvaluation() => "实验完成",
         JobState.Succeeded => "已完成",
         JobState.Failed => "失败",
         JobState.Cancelled => "已取消",
@@ -28,6 +30,9 @@ internal sealed record JobItem(WorkflowJob Source)
         WorkflowStage.Build => "完整训练",
         WorkflowStage.CheckBaseline => "基准检查",
         WorkflowStage.Refine => "增量训练",
+        WorkflowStage.PhraseAnalyze => "困难样本分析",
+        WorkflowStage.BoundaryAudit => "边界审计",
+        var stage when stage.IsExperimentTraining() || stage.IsExperimentEvaluation() => stage.ExperimentTitle(),
         _ => Source.Request.Stage.ToString()
     };
 }

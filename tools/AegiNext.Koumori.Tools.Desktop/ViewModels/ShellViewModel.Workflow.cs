@@ -12,6 +12,23 @@ internal sealed partial class ShellViewModel
     public IReadOnlyList<TrainingStage> Stages { get; } =
     [
         new(WorkflowStage.Refine, "基准增量训练", "先核对已安装基准和同源分组。增量训练使用所选版本的特征与上下文，保留原吸附模型。"),
+        new(WorkflowStage.BoundaryAudit, "边界审计", "检查声学标注、边界覆盖和训练来源隔离情况。"),
+        new(WorkflowStage.BoundaryTrain, "冻结登记基准，使用已复核声学证据进行多种子实验。不会安装模型。"),
+        new(WorkflowStage.BoundaryEvaluate, "使用冻结的实验结果对照原始基准。留空时选择最近完成的实验。"),
+        new(WorkflowStage.RankTrain, "用已准备的特征与上下文训练短句候选排序模型，保留当前安装包。"),
+        new(WorkflowStage.RankEvaluate, "回放已保存的排序结果。留空时选择最近完成的排序实验。"),
+        new(WorkflowStage.VocalTrain, "重建并冻结指定排序实验的 R2，训练声学起止模型。留空时使用最近完成的排序实验。"),
+        new(WorkflowStage.VocalEvaluate, "回放声学起止结果。留空时使用最近完成的声学起止实验。"),
+        new(WorkflowStage.PairTrain, "冻结排序与声学起止模型，训练成对换气判断。留空时使用最近完成的声学起止实验。"),
+        new(WorkflowStage.PairEvaluate, "回放成对换气结果。留空时使用最近完成的换气实验。"),
+        new(WorkflowStage.RepairTrain, "使用换气实验冻结的 A0 和听辨快照，训练误切接回、换气候选和句尾校准。留空时使用最近完成的换气实验。"),
+        new(WorkflowStage.RepairEvaluate, "回放断句修复结果。留空时使用最近完成的修复实验。"),
+        new(WorkflowStage.ReleaseTrain, "训练模型判断实际收声位置。留空时使用最近完成的断句修复实验。"),
+        new(WorkflowStage.ReleaseEvaluate, "回放收声结果。留空时使用最近完成的收声实验。"),
+        new(WorkflowStage.DualTrain, "对照实际发声时间与字幕显示时间进行训练。留空时使用最近完成的收声实验。"),
+        new(WorkflowStage.DualEvaluate, "分别评测实际发声时间与字幕显示时间。留空时使用最近完成的双时间实验。"),
+        new(WorkflowStage.InternalTrain, "依次执行三轮句内断句训练并回放结果。留空时使用最近完成的双时间实验。"),
+        new(WorkflowStage.InternalEvaluate, "回放并评测句内断句结果。留空时使用最近完成的句内断句实验。"),
         new(WorkflowStage.Train, "声学从头训练", "使用同版本已准备的特征，检查容量并训练多个种子，导出验证集选出的候选。"),
         new(WorkflowStage.Build, "完整流程从头训练", "依次分析、准备特征、训练基础模型、提取上下文并训练上下文模型。仅导出候选。"),
         new(WorkflowStage.Context, "提取上下文", "基于已准备的特征提取上下文。首次运行可能需要下载编码器。"),
@@ -21,7 +38,9 @@ internal sealed partial class ShellViewModel
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(BaseOptions), nameof(ContextOptions), nameof(UsesEncoder),
-        nameof(NeedsBase), nameof(UsesDevice), nameof(StartLabel), nameof(TrainingInputs), nameof(Refining), nameof(UsesBatchSize))]
+        nameof(NeedsBase), nameof(UsesDevice), nameof(StartLabel), nameof(TrainingInputs), nameof(Refining), nameof(UsesBatchSize),
+        nameof(UsesBaseline), nameof(EvaluatingExperiment), nameof(ShowsExperimentTrial), nameof(ExperimentTrialLabel),
+        nameof(TrainingDevice))]
     private TrainingStage stage = null!;
     public bool BaseOptions => Stage.Value is WorkflowStage.Train or WorkflowStage.Build;
     public bool ContextOptions => Stage.Value is WorkflowStage.TrainContext or WorkflowStage.Build;
@@ -31,32 +50,77 @@ internal sealed partial class ShellViewModel
 
     partial void OnStageChanged(TrainingStage value)
     {
+        ExperimentTrial = "";
         var choices = value.Value == WorkflowStage.TrainContext ? Snapshot.ContextBases : Snapshot.Prepared;
         PreparedVersion = PickVersion(choices, null, PreparedVersion);
     }
 
+    partial void OnPreparedVersionChanged(string? value)
+    {
+        if (value is not null)
+        {
+            ExperimentTrial = "";
+        }
+    }
+
     public bool Refining => Stage.Value == WorkflowStage.Refine;
-    public bool UsesBatchSize => UsesDevice && !Refining;
-    public bool UsesDevice => Stage.Value != WorkflowStage.Context;
+    public bool EvaluatingExperiment => Stage.Value.IsExperimentEvaluation();
+    public bool ShowsExperimentTrial => Stage.Value.SupportsTrial();
+    public string ExperimentTrialLabel => Stage.Value.TrialLabel();
+    public bool UsesBaseline => Refining || EvaluatingExperiment
+        || Stage.Value == WorkflowStage.BoundaryAudit || Stage.Value.IsExperimentTraining();
+    public bool UsesBatchSize => UsesDevice && !UsesBaseline;
+    public bool UsesDevice => !EvaluatingExperiment && Stage.Value is not (WorkflowStage.Context or WorkflowStage.BoundaryAudit);
     public string StartLabel => Stage.Value switch
     {
         WorkflowStage.Context => "开始提取",
-        WorkflowStage.Refine when NeedsRefinementContext => "先提取上下文",
+        var action when NeedsContext(action) => "先提取上下文",
         WorkflowStage.Refine => "开始增量训练",
+        WorkflowStage.BoundaryAudit => "检查边界",
+        WorkflowStage.BoundaryTrain => "开始边界实验",
+        WorkflowStage.BoundaryEvaluate => "开始实验评测",
+        WorkflowStage.RankTrain => "开始排序训练",
+        WorkflowStage.RankEvaluate => "开始排序评测",
+        var action when action.IsExperimentTraining() || action.IsExperimentEvaluation() => "开始" + Stage.Title,
         WorkflowStage.Build => "启动完整训练",
         _ => "开始训练"
     };
 
     [ObservableProperty]
     private string version = "";
-    private bool NeedsRefinementContext => PreparedVersion is not null &&
+    [ObservableProperty]
+    private string experimentTrial = "";
+    private bool NeedsContext(WorkflowStage action) =>
+        (action == WorkflowStage.Refine || action.IsExperimentTraining()) && PreparedVersion is not null &&
         !File.Exists(Path.Combine(Root, "artifacts", "context", PreparedVersion, "corpus.json"));
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(StartLabel))]
     private string? preparedVersion;
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(TrainingDevice))]
     private string device = "auto";
+
+    private readonly Dictionary<WorkflowStage, string> experimentDevices = [];
+    public string TrainingDevice
+    {
+        get => Stage.Value.DeviceGroup() == WorkflowStage.Train
+            ? Device : experimentDevices.GetValueOrDefault(Stage.Value.DeviceGroup(), Stage.Value.DefaultDevice());
+        set
+        {
+            var deviceGroup = Stage.Value.DeviceGroup();
+            if (deviceGroup == WorkflowStage.Train)
+            {
+                Device = value;
+            }
+            else if (TrainingDevice != value)
+            {
+                experimentDevices[deviceGroup] = value;
+                OnPropertyChanged();
+            }
+        }
+    }
+
     [ObservableProperty]
     private string seeds = "17,29,43";
     [ObservableProperty]
@@ -137,19 +201,21 @@ internal sealed partial class ShellViewModel
             ShowMessage("请先为当前样本和隔离清单准备特征。", true);
             return Task.CompletedTask;
         }
-        if (action == WorkflowStage.Refine && NeedsRefinementContext)
+        if (NeedsContext(action))
         {
             return RunAsync(new(WorkflowStage.Context, PreparedVersion, EncoderPackage: EncoderPackage.Trim()));
         }
-        return RunAsync(new(action, PreparedVersion, Device, ContextEpochs: RefinementEpochs));
+        var trial = action.SupportsTrial() && !string.IsNullOrWhiteSpace(ExperimentTrial)
+            ? ExperimentTrial.Trim() : null;
+        return RunAsync(new(action, PreparedVersion, TrainingDevice, ContextEpochs: RefinementEpochs, Trial: trial));
     }
 
     [RelayCommand]
     private Task TrainAsync()
     {
-        if (Refining)
+        if (UsesBaseline)
         {
-            return RunBaselineAsync(WorkflowStage.Refine);
+            return RunBaselineAsync(Stage.Value);
         }
         var target = Version.Trim();
         if (NeedsBase && (PreparedVersion is null || !Snapshot.ContextBases.Contains(PreparedVersion)))
@@ -166,7 +232,7 @@ internal sealed partial class ShellViewModel
             Seeds.Trim(), ContextEpochs, NeedsBase ? PreparedVersion : null, EncoderPackage.Trim()));
     }
 
-    private Task RunAsync(WorkflowRequest request)
+    private Task RunAsync(WorkflowRequest request, bool preparingPhrases = false)
     {
         return ExecuteAsync("正在启动任务…", async token =>
         {
@@ -179,10 +245,19 @@ internal sealed partial class ShellViewModel
             {
                 await LoadWorkspaceAsync(request.Stage == WorkflowStage.Refine
                     ? request.Version + "-generation" : request.Version);
-                if (Tasks && (request.Stage is WorkflowStage.Analyze or WorkflowStage.Prepare ||
-                              request.Stage == WorkflowStage.Context && Refining))
+                if (request.Stage == WorkflowStage.PhraseAnalyze)
                 {
-                    Navigate(request.Stage == WorkflowStage.Analyze ? "analysis" : "training");
+                    if (Tasks)
+                    {
+                        Navigate("phrases");
+                    }
+                    await LoadPhrasesAsync(request.Version, token);
+                    return;
+                }
+                if (Tasks && (request.Stage is WorkflowStage.Analyze or WorkflowStage.Prepare ||
+                              request.Stage == WorkflowStage.Context && (UsesBaseline || preparingPhrases)))
+                {
+                    Navigate(preparingPhrases ? "phrases" : request.Stage == WorkflowStage.Analyze ? "analysis" : "training");
                 }
             }
             var message = job.State == JobState.Succeeded && request.Stage == WorkflowStage.ExportSegments

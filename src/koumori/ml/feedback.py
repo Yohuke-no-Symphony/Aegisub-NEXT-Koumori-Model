@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections.abc import Callable
 from pathlib import Path
 
 import numpy as np
@@ -52,7 +53,8 @@ def load_feedback_spec(path: Path, corpus: dict, corpus_sha256: str) -> tuple[di
 
 
 def feedback_report(outputs: list[tuple[dict, np.ndarray]], decoder: dict, spec: dict, *,
-                     snap_outputs: list[tuple[dict, np.ndarray]] | None = None) -> dict:
+                     snap_outputs: list[tuple[dict, np.ndarray]] | None = None,
+                     segment_decoder: Callable = decode) -> dict:
     """Check reviewed training generation intervals and independently validated snap peaks when supplied."""
     if snap_outputs is None:
         validate_prediction_outputs(outputs, "train")
@@ -66,8 +68,8 @@ def feedback_report(outputs: list[tuple[dict, np.ndarray]], decoder: dict, spec:
         raise ValueError("Missing reviewed training feedback output.")
     if any(available[recording_id][0].get("split") != "train" for recording_id in required):
         raise ValueError("Feedback acceptance is exclusively reviewed training evidence.")
-    predictions = {recording_id: decode(available[recording_id][1], decoder,
-                                       available[recording_id][0]["duration_seconds"]) for recording_id in required}
+    predictions = {key: segment_decoder(available[key][1], decoder, available[key][0]["duration_seconds"])
+                   for key in required}
 
     def segment(recording_id, segment_id):
         return next(item for item in available[recording_id][0]["segments"] if item["id"] == segment_id)

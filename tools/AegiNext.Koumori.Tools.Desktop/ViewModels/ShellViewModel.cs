@@ -9,6 +9,7 @@ internal sealed partial class ShellViewModel : ObservableObject
     private readonly TrainingWorkspace workspace;
     private readonly WorkflowManager workflow;
     private readonly MappingService mappings;
+    private readonly PhraseService phrases;
     private CancellationTokenSource? active;
     private Task? refresh;
 
@@ -18,6 +19,7 @@ internal sealed partial class ShellViewModel : ObservableObject
         workspace = new(root);
         workflow = new(root);
         mappings = new(root);
+        phrases = new(root);
         ActivePage = Pages[0];
         Stage = Stages.First(item => item.Value == (File.Exists(Path.Combine(root, "data", "generation.json"))
             ? WorkflowStage.Refine : WorkflowStage.Train));
@@ -33,19 +35,21 @@ internal sealed partial class ShellViewModel : ObservableObject
         new("import", "导入素材", "M4 14V20H20V14 M12 3V15 M7 10L12 15L17 10"),
         new("mapping", "映射模板", "M4 5H20 M4 12H20 M4 19H20 M9 2V8 M16 9V15 M8 16V22"),
         new("analysis", "素材分析", "M4 3V21H21 M9 16V11 M14 16V4 M19 16V8"),
+        new("phrases", "困难样本", "M3 9V15 M7 4V20 M11 7V17 M15 10V14 M19 5V19 M23 9V15"),
         new("training", "模型训练", "M12 2L22 7L12 12L2 7Z M2 12L12 17L22 12 M2 17L12 22L22 17"),
         new("jobs", "任务与日志", "M4 4H20V20H4Z M8 9L11 12L8 15 M13 15H17")
     ];
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(Overview), nameof(Library), nameof(Importing), nameof(Mapping), nameof(Analysis),
-        nameof(Training), nameof(Tasks))]
+        nameof(Phrases), nameof(Training), nameof(Tasks))]
     private NavigationPage activePage = null!;
     public bool Overview => ActivePage.Key == "overview";
     public bool Library => ActivePage.Key == "library";
     public bool Importing => ActivePage.Key == "import";
     public bool Mapping => ActivePage.Key == "mapping";
     public bool Analysis => ActivePage.Key == "analysis";
+    public bool Phrases => ActivePage.Key == "phrases";
     public bool Training => ActivePage.Key == "training";
     public bool Tasks => ActivePage.Key == "jobs";
 
@@ -69,6 +73,10 @@ internal sealed partial class ShellViewModel : ObservableObject
 
     partial void OnActivePageChanged(NavigationPage value)
     {
+        if (value.Key != "phrases")
+        {
+            PlayPhraseCommand.Cancel();
+        }
         Search = "";
         IssuesOnly = false;
         if (value.Key == "jobs")

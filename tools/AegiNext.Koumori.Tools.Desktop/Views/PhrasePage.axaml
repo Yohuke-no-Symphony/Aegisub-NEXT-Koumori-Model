@@ -1,0 +1,73 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:AegiNext.Koumori.Tools.Desktop.ViewModels"
+             xmlns:views="using:AegiNext.Koumori.Tools.Desktop.Views"
+             x:Class="AegiNext.Koumori.Tools.Desktop.Views.PhrasePage" x:DataType="vm:ShellViewModel">
+  <Grid RowDefinitions="Auto,*" RowSpacing="14">
+    <Border Classes="card" Padding="16">
+      <Grid ColumnDefinitions="Auto,*,Auto,Auto,88,Auto" ColumnSpacing="10" IsEnabled="{Binding CanStart}">
+        <TextBlock Classes="cell" Text="已准备版本" />
+        <ComboBox Grid.Column="1" ItemsSource="{Binding Snapshot.Prepared}" SelectedItem="{Binding PhraseVersion}"
+                  PlaceholderText="选择特征版本" />
+        <Button Grid.Column="2" Content="读取列表" Command="{Binding ReadPhrasesCommand}" />
+        <Button Grid.Column="3" IsVisible="{Binding !BlindReview}" Content="{Binding PhraseAnalyzeLabel}" Command="{Binding AnalyzePhrasesCommand}" />
+        <ComboBox Grid.Column="4" IsVisible="{Binding !BlindReview}" ItemsSource="{Binding Devices}" SelectedItem="{Binding Device}" />
+        <Button Grid.Column="5" IsVisible="{Binding !BlindReview}" Content="短句实验训练" Classes="primary" Command="{Binding TrainPhrasesCommand}" />
+        <TextBlock Grid.Column="3" Grid.ColumnSpan="3" IsVisible="{Binding BlindReview}" Classes="accent"
+                   VerticalAlignment="Center" Text="独立盲标 · 固定时间窗" />
+      </Grid>
+    </Border>
+    <Grid Grid.Row="1" ColumnDefinitions="*,1.35*" ColumnSpacing="14">
+      <Border Classes="card" Padding="12">
+        <Grid RowDefinitions="Auto,Auto,Auto,Auto,*" RowSpacing="8">
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+            <TextBox Text="{Binding PhraseSearch}" PlaceholderText="项目、编号或证据" />
+            <Button Grid.Column="1" Content="{Binding ReviewModeLabel}" IsEnabled="{Binding CanStart}"
+                    Command="{Binding ToggleBlindCommand}" />
+          </Grid>
+          <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="12">
+            <CheckBox Content="只看待复核" IsChecked="{Binding PhrasePendingOnly}" />
+            <CheckBox Content="代表样本" IsVisible="{Binding !BlindReview}" IsChecked="{Binding RepresentativesOnly}" />
+            <ComboBox IsVisible="{Binding BlindReview}" ItemsSource="{Binding BlindSplits}"
+                      SelectedItem="{Binding BlindSplit}" Width="110" />
+          </StackPanel>
+          <ComboBox Grid.Row="2" ItemsSource="{Binding PhraseSources}" SelectedItem="{Binding SelectedSource}"
+                    PlaceholderText="来源与端点统计" HorizontalContentAlignment="Stretch">
+            <ComboBox.ItemTemplate>
+              <DataTemplate x:DataType="vm:PhraseSource">
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8" ToolTip.Tip="{Binding Group}">
+                  <TextBlock Classes="cell" Text="{Binding Title}" />
+                  <TextBlock Grid.Column="1" Classes="subtle" Text="{Binding Summary}" />
+                </Grid>
+              </DataTemplate>
+            </ComboBox.ItemTemplate>
+          </ComboBox>
+          <TextBlock Grid.Row="3" Classes="subtle" Text="{Binding PhraseSummary}" />
+          <ListBox Grid.Row="4" ItemsSource="{Binding PhraseRows}" SelectedItem="{Binding SelectedPhrase}"
+                   AutoScrollToSelectedItem="True">
+            <ListBox.ItemTemplate>
+              <DataTemplate x:DataType="vm:PhraseItem">
+                <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" RowSpacing="6" ColumnSpacing="10">
+                  <TextBlock Text="{Binding Source.Project}" TextTrimming="CharacterEllipsis" />
+                  <TextBlock Grid.Row="0" Grid.Column="1" Classes="accent" Text="{Binding Status}" HorizontalAlignment="Right" />
+                  <TextBlock Grid.Row="1" Grid.Column="0" Classes="cell subtle" Text="{Binding Range}" />
+                  <TextBlock Grid.Row="1" Grid.Column="1" Classes="subtle" MaxWidth="125" TextTrimming="CharacterEllipsis"
+                             HorizontalAlignment="Right" Text="{Binding Kind}" ToolTip.Tip="{Binding Kind}" />
+                </Grid>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+          <TextBlock Grid.Row="4" IsVisible="{Binding NoPhrases}" HorizontalAlignment="Center"
+                     VerticalAlignment="Center" Classes="subtle" Text="暂无匹配的样本" />
+        </Grid>
+      </Border>
+      <Border Grid.Column="1" Classes="card" Padding="12">
+        <Grid>
+          <views:PhraseEditor IsVisible="{Binding HasPhrase}" />
+          <TextBlock IsVisible="{Binding !HasPhrase}" HorizontalAlignment="Center" VerticalAlignment="Center"
+                     Classes="subtle" Text="选择一个样本进行复核" />
+        </Grid>
+      </Border>
+    </Grid>
+  </Grid>
+</UserControl>

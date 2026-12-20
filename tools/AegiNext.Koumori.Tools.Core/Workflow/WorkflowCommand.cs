@@ -25,6 +25,19 @@ internal static class WorkflowCommand
         {
             throw new ArgumentException("基准增量训练每组最多 12 轮。");
         }
+        if (request.Trial is not null)
+        {
+            if (!request.Stage.SupportsTrial())
+            {
+                throw new ArgumentException("当前任务不支持指定实验编号。");
+            }
+            if (request.Stage != WorkflowStage.BoundaryEvaluate &&
+                (request.Trial.Length != 32 || !request.Trial.All(char.IsAsciiHexDigitLower)))
+            {
+                throw new ArgumentException($"{request.Stage.TrialLabel()}应为 32 位小写十六进制字符串。");
+            }
+            ValidateVersion(request.Trial);
+        }
         if (request.Stage == WorkflowStage.TrainContext)
         {
             ValidateVersion(request.BaseVersion);
@@ -53,6 +66,21 @@ internal static class WorkflowCommand
                 throw new ArgumentException("请使用逗号分隔的、不重复的 32 位非负整数种子。");
             }
         }
+        if (request.PreviousContext is not null || request.FeedbackManifest is not null)
+        {
+            if (request.Stage != WorkflowStage.PhraseTrain || string.IsNullOrWhiteSpace(request.PreviousContext)
+                || string.IsNullOrWhiteSpace(request.FeedbackManifest))
+            {
+                throw new ArgumentException("历史上下文目录和复核清单仅用于短句实验训练，需成对指定。");
+            }
+            var context = Path.GetFullPath(request.PreviousContext, root);
+            var manifest = Path.GetFullPath(request.FeedbackManifest, root);
+            if (!Directory.Exists(context) || !File.Exists(manifest))
+            {
+                throw new ArgumentException("请检查历史上下文目录和复核清单路径。");
+            }
+            request = request with { PreviousContext = context, FeedbackManifest = manifest };
+        }
         var encoder = request.EncoderPackage;
         if (!string.IsNullOrWhiteSpace(encoder) && request.Stage is WorkflowStage.Context or WorkflowStage.Build)
         {
@@ -80,6 +108,56 @@ internal static class WorkflowCommand
 
     internal static ProcessStartInfo Build(string root, WorkflowRequest request)
     {
+        if (request.Stage is WorkflowStage.PhraseAnalyze or WorkflowStage.BoundaryAudit
+            || request.Stage.IsExperimentTraining() || request.Stage.IsExperimentEvaluation())
+        {
+            var action = request.Stage switch
+            {
+                WorkflowStage.PhraseAnalyze => "analyze",
+                WorkflowStage.PhraseTrain => "train",
+                WorkflowStage.BoundaryAudit => "boundary-audit",
+                WorkflowStage.BoundaryTrain => "boundary-train",
+                WorkflowStage.BoundaryEvaluate => "boundary-evaluate",
+                WorkflowStage.RankTrain => "rank-train",
+                WorkflowStage.RankEvaluate => "rank-evaluate",
+                WorkflowStage.VocalTrain => "vocal-train",
+                WorkflowStage.VocalEvaluate => "vocal-evaluate",
+                WorkflowStage.PairTrain => "pair-train",
+                WorkflowStage.PairEvaluate => "pair-evaluate",
+                WorkflowStage.RepairTrain => "repair-train",
+                WorkflowStage.RepairEvaluate => "repair-evaluate",
+                WorkflowStage.ReleaseTrain => "release-train",
+                WorkflowStage.ReleaseEvaluate => "release-evaluate",
+                WorkflowStage.DualTrain => "dual-train",
+                WorkflowStage.DualEvaluate => "dual-evaluate",
+                WorkflowStage.InternalTrain => "internal-train",
+                WorkflowStage.InternalEvaluate => "internal-evaluate",
+                _ => throw new ArgumentOutOfRangeException(nameof(request))
+            };
+            var command = PhraseService.Command(root, request.Version, action);
+            if (request.Stage == WorkflowStage.PhraseAnalyze)
+            {
+                command.ArgumentList.Add("--summary-only");
+            }
+            if (request.Stage.IsExperimentTraining())
+            {
+                command.ArgumentList.Add("--device");
+                command.ArgumentList.Add(request.Device);
+                if (request.PreviousContext is { } context && request.FeedbackManifest is { } manifest)
+                {
+                    command.ArgumentList.Add("--previous-context");
+                    command.ArgumentList.Add(context);
+                    command.ArgumentList.Add("--feedback-manifest");
+                    command.ArgumentList.Add(manifest);
+                }
+            }
+            if (request.Trial is { } trial)
+            {
+                command.ArgumentList.Add("--trial");
+                command.ArgumentList.Add(trial);
+            }
+            return command;
+        }
         var searchPath = SampleImportEnvironment.SearchPath();
         var executable = SampleImportEnvironment.FindPowerShell(searchPath);
         var info = new ProcessStartInfo
@@ -140,9 +218,7 @@ internal static class WorkflowCommand
             Add("-EncoderPackage", request.EncoderPackage);
         }
         info.Environment["PATH"] = searchPath;
-        info.Environment["PYTHONUTF8"] = "1";
-        info.Environment["PYTHONIOENCODING"] = "utf-8";
-        info.Environment["PYTHONUNBUFFERED"] = "1";
+        ProjectProcess.ConfigurePythonEnvironment(info);
         info.Environment["KOUMORI_TOOLS_PROGRESS"] = "1";
         info.Environment["NO_COLOR"] = "1";
         return info;

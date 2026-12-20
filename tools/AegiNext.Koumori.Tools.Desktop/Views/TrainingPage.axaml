@@ -23,13 +23,13 @@
           <TextBlock Classes="subtle" Text="{Binding Stage.Description}" TextWrapping="Wrap" />
           <Grid ColumnDefinitions="*,*" ColumnSpacing="20">
             <StackPanel Spacing="7">
-              <TextBlock Classes="subtle" Text="目标版本" IsVisible="{Binding !Refining}" />
-              <TextBlock Classes="subtle" Text="登记基准" IsVisible="{Binding Refining}" />
-              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8" IsVisible="{Binding Refining}">
+              <TextBlock Classes="subtle" Text="目标版本" IsVisible="{Binding !UsesBaseline}" />
+              <TextBlock Classes="subtle" Text="登记基准" IsVisible="{Binding UsesBaseline}" />
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8" IsVisible="{Binding UsesBaseline}">
                 <TextBox Text="{Binding Snapshot.BaselineVersion, Mode=OneWay}" IsReadOnly="True" PlaceholderText="未登记" />
                 <Button Grid.Column="1" Content="检查基准" Command="{Binding CheckBaselineCommand}" IsEnabled="{Binding CanStart}" />
               </Grid>
-              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8" IsVisible="{Binding !Refining}">
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8" IsVisible="{Binding !UsesBaseline}">
                 <TextBox Text="{Binding Version}" />
                 <Button Grid.Column="1" Command="{Binding NewVersionCommand}" Content="新版本" />
               </Grid>
@@ -39,15 +39,19 @@
               <TextBlock Classes="subtle" IsVisible="{Binding NeedsBase}" Text="基础模型版本" />
               <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
                 <ComboBox ItemsSource="{Binding TrainingInputs}" SelectedItem="{Binding PreparedVersion}" PlaceholderText="暂无已准备版本" />
-                <Button Grid.Column="1" Content="使用版本" Command="{Binding UsePreparedCommand}" IsVisible="{Binding !Refining}" />
+                <Button Grid.Column="1" Content="使用版本" Command="{Binding UsePreparedCommand}" IsVisible="{Binding !UsesBaseline}" />
               </Grid>
             </StackPanel>
           </Grid>
           <Border Classes="line" />
+          <StackPanel Spacing="7" IsVisible="{Binding ShowsExperimentTrial}">
+            <TextBlock Classes="subtle" Text="{Binding ExperimentTrialLabel}" />
+            <TextBox Text="{Binding ExperimentTrial}" PlaceholderText="最近完成的实验" />
+          </StackPanel>
           <Grid ColumnDefinitions="*,*,*,*" ColumnSpacing="14" IsVisible="{Binding UsesDevice}">
             <StackPanel Spacing="7">
               <TextBlock Classes="subtle" Text="设备" />
-              <ComboBox ItemsSource="{Binding Devices}" SelectedItem="{Binding Device}" />
+              <ComboBox ItemsSource="{Binding Devices}" SelectedItem="{Binding TrainingDevice}" />
             </StackPanel>
             <StackPanel Grid.Column="1" Spacing="7" IsVisible="{Binding UsesBatchSize}">
               <TextBlock Classes="subtle" Text="批大小" />
