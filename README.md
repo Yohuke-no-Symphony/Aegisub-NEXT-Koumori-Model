@@ -20,6 +20,8 @@ Koumori trains AegiNext's automatic timing and smart snapping models on manually
 
 The current accepted model is **2026.10.25.14**. It is installed in `artifacts/model/`, with the previous version in `artifacts/model.previous/`. The model supports Windows x64 and macOS on Apple Silicon.
 
+For **Speaker recognition**, see the [model bundle and setup guide](#speaker-recognition). The timing model alone supports automatic timing and snapping. Speaker recognition also uses Nemotron 3, CAM++ and SOND + SV.
+
 ## 1. Setup
 
 Install **PowerShell 7.2+**, **uv**, and **FFmpeg**. Make sure `pwsh`, `uv`, `ffmpeg`, and `ffprobe` are available in your terminal. The commands are the same on Windows and macOS.
@@ -265,11 +267,44 @@ pwsh ./scripts/koumori.ps1 Status
 
 Set the model directory in AegiNext to this repository's **`artifacts/model/`** so the application uses that path across model updates.
 
-1. Enable the local model in **Settings → Automatic timing**.
+1. In **Settings → Speech analysis**, enable Koumori and select the folder containing its `manifest.json`.
 2. Turn on **Smart snapping** in the timeline toolbar. Drag a subtitle start or end to snap it to the corresponding candidate boundary.
-3. Open **Subtitles → Automatic timing…**, analyze the current media, review the suggested intervals, and add the subtitle cues.
+3. Open **View → Speech analysis → Automatic timing** (second tab), analyze the current media, review the suggested intervals, and add the subtitle cues.
 
 With the model enabled, opening a project with audio starts analysis in the background. You can follow its progress in the task center. The current `2026.10.25.14` model is an eight-file schema 3 package. `model.onnx` generates timing intervals and `snap-model.onnx` provides snapping candidates. Both share a Whisper encoder. Use an AegiNext build that supports schema 3.
+
+## Speaker recognition
+
+Open **View → Speech analysis → Speaker recognition** (first tab). The desktop and MCP use the same analysis. Koumori supplies timing candidates, Nemotron 3 detects speaker activity and overlap, CAM++ matches voices and clusters unknown speakers, and SOND + SV scores overlapping candidates. Listen to the original mix for review. Transcription is a separate Whisper task.
+
+### Install the runtime models
+
+Use a compatible AegiNext build and the `AegiNext-Speech-Models-v1.0.0.zip` asset from the model release. Extract the ZIP to a new folder. The four model folders must remain separate. In **Settings → Speech analysis**, enable Koumori and select the complete `models/koumori` directory. Under **Manage models…**, import the remaining files.
+
+| Model category | Files under `models/` |
+| --- | --- |
+| Speaker segmentation | `nemotron3/nemotron3-diar-step-offline.onnx` |
+| Speaker identification | `campplus-zh-en/embedding.onnx` |
+| Overlapping speech | Select `sond/sond.onnx` and `sond/sv.onnx` together |
+
+Nemotron 3 and SOND + SV require write access to the application directory. CAM++ is installed per user. The four groups are checked even for audio with no overlap. Speaker recognition uses the configured Koumori device and runs the other three groups on CPU. The optional `voices/nano-v2.aegivoice` contains speaker embeddings without recordings. To use it, import it in the resource library and apply the imported model in the nano voice library.
+
+Optionally specify the total number of speakers, including unknown speakers, for a second clustering pass. One person can have several acoustic centers. Select likely speakers to limit library matching. An empty selection uses the entire library. Unmatched speakers can form anonymous groups.
+
+For MCP, pass `expectedSpeakerCount` and `rosterRoleIds` to `run_speaker_analysis` as needed. Get role UUIDs from `list_speaker_profiles`. A current `timingResultId` can be reused if it covers the range. Check `timingMode` for `koumori_joint` and `get_speaker_evidence` for `overlapEvidence`. Remove `targetRoleIds` and `extractOverlaps: true` from older integrations. To see one person's turns, filter `get_speaker_result` by `speakerId`.
+
+### Build and verify the model release
+
+After setup, run the following commands from the repository root. Use the `models` directory of an extracted, verified bundle as input. Each directory must include the licenses and metadata listed in the [release manifest](src/koumori/speech_models/manifest.json). For an updated release, reconcile the ONNX file names, sizes and SHA-256 values with `src/AegiNext.Speech/Models/SpeakerModelCatalog.cs` in the desktop repository. Update the release version and installation notes together. The original `Accept` and `Install` commands continue to manage only the timing model.
+
+To reproduce the release with the optional voice profile, place the exported `nano-v2.aegivoice` under `artifacts/speech-input/voices/`. Omit `--voice` for a model-only bundle. The command accepts only the pinned export and never scans the local voice library.
+
+```powershell
+pwsh ./scripts/run.ps1 koumori speech build --models artifacts/speech-input/models --voice artifacts/speech-input/voices/nano-v2.aegivoice --output artifacts/speech-releases/speaker-v1.0.0/upload
+pwsh ./scripts/run.ps1 koumori speech verify artifacts/speech-releases/speaker-v1.0.0/upload/AegiNext-Speech-Models-v1.0.0.zip
+```
+
+The output directory must be new. The command checks the packaged files against the pinned manifest before publishing the local directory. Only the ZIP and `SHA256SUMS.txt` are release assets. Pass `--sha256` with the published ZIP digest to verify a download. These commands do not upload anything or change the installed models.
 
 ## Directory reference
 

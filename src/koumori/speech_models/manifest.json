@@ -1,0 +1,139 @@
+{
+  "schemaVersion": 1,
+  "packageId": "aeginext-speech-models",
+  "version": "1.0.0",
+  "models": [
+    {
+      "id": "koumori",
+      "components": [
+        "Koumori 2026.10.25.14"
+      ],
+      "location": "application-models",
+      "files": [
+        {
+          "path": "models/koumori/WHISPER-LICENSE.txt",
+          "bytes": 1063,
+          "sha256": "b5d65a59060e68c4ff940e1eddfa6f94b2d68fdf58ed7f4dd57721c997e35e9d"
+        },
+        {
+          "path": "models/koumori/decoder.json",
+          "bytes": 2071,
+          "sha256": "cf50d42d29e8723eaf621c9f1c32c01ba73c42339b0c012c2a345f8afdb90c1b"
+        },
+        {
+          "path": "models/koumori/encoder-frontend.json",
+          "bytes": 195052,
+          "sha256": "04fa011dcb7e0201a812d2b4a9e1247092ff8516bb50adef581a8de9bfe9f335"
+        },
+        {
+          "path": "models/koumori/encoder.onnx",
+          "bytes": 352711281,
+          "sha256": "885ffa6b54da3889617149ef31cf3bca9f6e557386747f33dc75f3bb34d6ba1b"
+        },
+        {
+          "path": "models/koumori/frontend.json",
+          "bytes": 248577,
+          "sha256": "33a6e9e44264874108ad4b0212b2ec4e9f6347971d4727e4c19a3676693fcd80"
+        },
+        {
+          "path": "models/koumori/manifest.json",
+          "bytes": 22356,
+          "sha256": "4f458195635707879f5151a03e837d22ef25a38c6acac14cbff7ce7799b6c7b0"
+        },
+        {
+          "path": "models/koumori/model.onnx",
+          "bytes": 2040042,
+          "sha256": "cd29a2b8589311bb3abf50f2d39dced65fb476e1e58b03299b0d6d3110c776fb"
+        },
+        {
+          "path": "models/koumori/snap-model.onnx",
+          "bytes": 2040042,
+          "sha256": "5b547dea022a11265c06f1b68be3552ac281e811dddb327c4566595db70c17b7"
+        }
+      ]
+    },
+    {
+      "id": "nemotron3",
+      "components": [
+        "Nemotron 3 Diarization (offline)"
+      ],
+      "location": "application-models",
+      "files": [
+        {
+          "path": "models/nemotron3/ATTRIBUTION.md",
+          "bytes": 973,
+          "sha256": "37f34d8feabf966dfde86f6a3a573113922ca00410babf7ea9a8cf7bac11a226"
+        },
+        {
+          "path": "models/nemotron3/LICENSE.txt",
+          "bytes": 2734,
+          "sha256": "202da34fe56c2688ed8a19f33787e3cf4510003bd922a605c124185fb2a7455d"
+        },
+        {
+          "path": "models/nemotron3/NOTICE.txt",
+          "bytes": 458,
+          "sha256": "5f3c3551abfa9ad0a63c8dddd4c1340e4d2f699fead22269935efb5fe1f262d7"
+        },
+        {
+          "path": "models/nemotron3/nemotron3-diar-step-offline.onnx",
+          "bytes": 397889899,
+          "sha256": "d4489043be6e677a266837b4be1bdd5c31a3b059a0b6ddeb4d531d0e6083c01e"
+        }
+      ]
+    },
+    {
+      "id": "campplus-zh-en",
+      "components": [
+        "CAM++"
+      ],
+      "location": "user-sherpa-onnx",
+      "files": [
+        {
+          "path": "models/campplus-zh-en/LICENSE.txt",
+          "bytes": 11358,
+          "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+        },
+        {
+          "path": "models/campplus-zh-en/NOTICE.txt",
+          "bytes": 639,
+          "sha256": "431e4fd85d20ad758e2e9b504e7fc718684f6dfe3767092405afd01816e30f79"
+        },
+        {
+          "path": "models/campplus-zh-en/embedding.onnx",
+          "bytes": 28281165,
+          "sha256": "53cab20ba8f2eb2f6e2d89ecc18e88ef3222169b61b4419cbc13666744a4574b"
+        }
+      ]
+    },
+    {
+      "id": "sond",
+      "components": [
+        "SOND",
+        "SV"
+      ],
+      "location": "application-models",
+      "files": [
+        {
+          "path": "models/sond/LICENSE.txt",
+          "bytes": 11358,
+          "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+        },
+        {
+          "path": "models/sond/NOTICE.txt",
+          "bytes": 1078,
+          "sha256": "19c6d68d51efad050f642fe137d28d303c82b36f554d62f71417164a4210e0d1"
+        },
+        {
+          "path": "models/sond/sond.onnx",
+          "bytes": 76417530,
+          "sha256": "4c8d9608ecfbff6bb37cd36172ef8a38e3f49b3bc7ca21109f9bef923d8c0f23"
+        },
+        {
+          "path": "models/sond/sv.onnx",
+          "bytes": 22220167,
+          "sha256": "557ff70462b95dbff0035701e1ca5e44f263c7ee1c8faaade77a5ef9a0564203"
+        }
+      ]
+    }
+  ]
+}

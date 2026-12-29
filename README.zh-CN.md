@@ -20,6 +20,8 @@
 
 当前可用模型：**2026.10.25.14，已接受**。模型目录为 `artifacts/model/`，上一版本保存在 `artifacts/model.previous/`。支持 Windows x64 和 macOS Apple Silicon。
 
+使用**人声识别**时请先看[配套模型与安装说明](#人声识别)。自动打轴与吸附可以单独使用 Koumori，人声识别还需要 Nemotron 3、CAM++ 和 SOND + SV。
+
 ## 1. 准备环境
 
 先安装 **PowerShell 7.2+、uv、FFmpeg**，确保 `pwsh`、`uv`、`ffmpeg`、`ffprobe` 可以在终端运行。以下命令在 Windows 和 macOS 使用相同写法。
@@ -265,11 +267,44 @@ pwsh ./scripts/koumori.ps1 Status
 
 AegiNext 设置中的模型目录固定为本项目的 **`artifacts/model/`**，以后训练和换版无需修改设置路径：
 
-1. 在“自动打轴”设置页启用模型。
+1. 打开 **设置 → 语音分析**，启用 Koumori，手动选择含 `manifest.json` 的模型目录。
 2. 时间线工具栏打开“模型吸附”，拖动起止点使用候选边缘。
-3. 从“字幕 → 自动打轴…”打开窗口，分析当前媒体、复核候选，再添加字幕轴。
+3. 打开 **视图 → 语音分析 → 自动打轴**（第二个标签），分析当前媒体、复核候选，再添加字幕轴。
 
 启用后，打开含音轨的项目会在后台准备分析结果，任务中心可查看进度。当前 `2026.10.25.14` 为八文件 schema 3 包：`model.onnx` 负责生成，`snap-model.onnx` 负责吸附，共用 Whisper 编码器；需使用支持 schema 3 的 AegiNext 构建。
+
+## 人声识别
+
+打开 **视图 → 语音分析 → 人声识别**（第一个标签）。桌面与 MCP 使用同一套推理流程。Koumori 提供候选时间轴，Nemotron 3 检测发言和重叠区间，CAM++ 匹配声纹并对陌生人聚类，SOND + SV 对重叠发言的候选人评分。复核时试听原混音。转写另需 Whisper。
+
+### 安装运行模型
+
+使用支持人声识别的 AegiNext 和模型 Release 附件 `AegiNext-Speech-Models-v1.0.0.zip`。解压到新目录，保留四组模型的目录结构。在 **设置 → 语音分析** 中启用 Koumori，手动选择完整的 `models/koumori` 目录。在 **管理模型…** 中导入其余文件。
+
+| 模型分类 | `models/` 下的文件 |
+| --- | --- |
+| 说话人分段 | `nemotron3/nemotron3-diar-step-offline.onnx` |
+| 声纹识别 | `campplus-zh-en/embedding.onnx` |
+| 重叠发言识别 | 同时选择 `sond/sond.onnx` 和 `sond/sv.onnx` |
+
+Nemotron 3 与 SOND + SV 安装到程序目录，需要写入权限。CAM++ 安装到当前用户的模型目录。即使音频没有重叠发言，分析前也会检查四组模型。Koumori 使用所选设备，其余三组在人声识别中使用 CPU。本次发布包附带可选的 [nano v2 声库](src/koumori/speech_models/nano-v2.zh-CN.md)，包含声纹特征，不含原始录音。
+
+**预计总人数**包含未登记的说话人，可留空。填写后会用于二次聚类，同一人可以保留多个声纹中心。勾选**本场候选**可缩小声库比对范围，留空则使用整个声库。未匹配的人声仍可匿名分组。
+
+MCP 的 `run_speaker_analysis` 可传入 `expectedSpeakerCount` 和 `rosterRoleIds`。使用 `list_speaker_profiles` 查询声库角色 UUID。可用 `timingResultId` 复用覆盖选区的有效结果。返回的 `timingMode` 为 `koumori_joint`，`get_speaker_evidence` 提供 `overlapEvidence`。旧客户端请移除 `targetRoleIds` 和 `extractOverlaps: true`。只查看某个角色时，用 `speakerId` 筛选 `get_speaker_result`。
+
+### 打包与校验
+
+完成环境准备后，从仓库根目录执行命令。输入可以是已校验并解压的模型包中的 `models` 目录。每组保留[发布清单](src/koumori/speech_models/manifest.json)中的许可和说明。更新版本时，按主程序仓库的 `src/AegiNext.Speech/Models/SpeakerModelCatalog.cs` 核对 ONNX 文件名、字节数和 SHA-256，同步更新发布版本号及安装说明。原有 `Accept` 和 `Install` 仍只管理 Koumori 打轴模型。
+
+复现含声库的发行包时，请把已导出的 `nano-v2.aegivoice` 放在 `artifacts/speech-input/voices/`。省略 `--voice` 可构建不含声库的基础包。打包命令只接受清单指定的声纹文件，不会扫描本机声库。
+
+```powershell
+pwsh ./scripts/run.ps1 koumori speech build --models artifacts/speech-input/models --voice artifacts/speech-input/voices/nano-v2.aegivoice --output artifacts/speech-releases/speaker-v1.0.0/upload
+pwsh ./scripts/run.ps1 koumori speech verify artifacts/speech-releases/speaker-v1.0.0/upload/AegiNext-Speech-Models-v1.0.0.zip
+```
+
+输出目录必须尚不存在。命令先按固定清单核对包内文件，再生成本地发布目录。公开附件只有 ZIP 和 `SHA256SUMS.txt`。验证下载文件时可添加 `--sha256` 并传入发布页上的 ZIP 摘要。命令不会自动上传文件或修改已安装模型。
 
 ## 目录速查
 
